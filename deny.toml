@@ -9,8 +9,11 @@ no-default-features = false
 yanked = "warn"
 # Prefer upgrades; ignore only with a dated reason.
 ignore = [
-    # httpmock (dev-only) still pulls discontinued async-std. No runtime impact.
-    { id = "RUSTSEC-2025-0052", reason = "2026-07-24: transitive via httpmock (dev-dep only)" },
+    # chrono was declared unmaintained ecosystem-wide; migration to jiff is a
+    # platform project tracked separately. No vulnerability, no runtime impact.
+    { id = "RUSTSEC-2026-0543", reason = "2026-12-04: chrono unmaintained, no safe upgrade; jiff migration tracked separately" },
+    # humantime wraps chrono, so it inherits the same unmaintained status.
+    { id = "RUSTSEC-2026-0542", reason = "2026-12-04: transitive of chrono unmaintained status, no safe upgrade" },
 ]
 
 [licenses]
