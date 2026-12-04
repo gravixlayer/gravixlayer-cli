@@ -11,6 +11,8 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-04
+
 ### Added
 - Idle auto-pause management: `runtime create` accepts `--no-auto-pause` and `--idle-pause-seconds`, and `runtime idle <id> --auto-pause true|false --idle-pause-seconds N` updates the posture of a live runtime. The `runtime timeout` help text now correctly names the lifetime timeout — it is the sandbox lifetime, not an idle policy. Runtime detail output carries `auto_pause` / `idle_pause_seconds` / `idle_paused` straight from the API record.
 
