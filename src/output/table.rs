@@ -214,6 +214,25 @@ pub fn runtime_detail_table(rt: &Runtime) -> Table {
         ),
     ]);
     t.add_row(vec![
+        Cell::new("auto_pause"),
+        Cell::new(
+            rt.auto_pause
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "—".into()),
+        ),
+    ]);
+    t.add_row(vec![
+        Cell::new("idle_pause_seconds"),
+        Cell::new(
+            rt.idle_pause_seconds
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "—".into()),
+        ),
+    ]);
+    if rt.idle_paused == Some(true) {
+        t.add_row(vec![Cell::new("idle_paused"), Cell::new("true")]);
+    }
+    t.add_row(vec![
         Cell::new("ssh_enabled"),
         Cell::new(
             rt.ssh_enabled

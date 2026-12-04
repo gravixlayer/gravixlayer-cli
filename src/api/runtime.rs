@@ -233,6 +233,27 @@ impl<'a> RuntimeApi<'a> {
             .await
     }
 
+    /// `POST /v1/agents/runtime/<id>/idle`
+    pub async fn set_idle_config(
+        &self,
+        runtime_id: &str,
+        auto_pause: Option<bool>,
+        idle_pause_seconds: Option<u64>,
+    ) -> Result<crate::api::types::RuntimeIdleResponse, ApiError> {
+        let url = self
+            .client
+            .agents_url(&format!("runtime/{runtime_id}/idle"));
+        let body = crate::api::types::SetIdleConfigRequest {
+            auto_pause,
+            idle_pause_seconds,
+        };
+        self.client
+            .execute("runtime.set_idle_config", || {
+                self.client.post(url.clone()).json(&body)
+            })
+            .await
+    }
+
     // ------------------------------------------------------------------
     // Metrics
     // ------------------------------------------------------------------

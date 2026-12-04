@@ -41,6 +41,13 @@ pub struct Runtime {
     pub ssh_enabled: Option<bool>,
     pub internet_access: Option<bool>,
     pub agent_id: Option<String>,
+    /// Whether the idle auto-pause sweep may convict this runtime.
+    pub auto_pause: Option<bool>,
+    /// Verified-quiet idle window in seconds before the sweep pauses.
+    pub idle_pause_seconds: Option<u64>,
+    /// True when the runtime was paused by the idle sweep rather than an
+    /// explicit lifecycle call.
+    pub idle_paused: Option<bool>,
 }
 
 /// Paginated list of runtimes.
@@ -212,12 +219,39 @@ pub struct CreateRuntimeRequest {
     /// Storage mounts to attach at boot (≤8; paths absolute, non-nesting).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub mounts: Vec<MountSpec>,
+    /// Whether the idle auto-pause sweep may convict this runtime.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_pause: Option<bool>,
+    /// Verified-quiet idle window in seconds before the sweep pauses the
+    /// runtime — bounded 300–43200 server-side, defaulting to 1800.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_pause_seconds: Option<u64>,
 }
 
 /// Payload for `POST /v1/agents/runtime/<id>/timeout`.
 #[derive(Debug, Clone, Serialize)]
 pub struct SetTimeoutRequest {
     pub timeout: u64,
+}
+
+/// Payload for `POST /v1/agents/runtime/<id>/idle`. Absent fields keep
+/// their current values server-side.
+#[derive(Debug, Clone, Serialize)]
+pub struct SetIdleConfigRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_pause: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_pause_seconds: Option<u64>,
+}
+
+/// Result of `POST /v1/agents/runtime/<id>/idle`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuntimeIdleResponse {
+    pub message: Option<String>,
+    #[serde(default)]
+    pub auto_pause: Option<bool>,
+    #[serde(default)]
+    pub idle_pause_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1184,6 +1218,86 @@ mod tests {
             credential_provider: None,
             credential_secret: None,
         }
+    }
+
+    fn create_request() -> CreateRuntimeRequest {
+        CreateRuntimeRequest {
+            template: "tpl".into(),
+            cloud: "c".into(),
+            region: "r".into(),
+            timeout: None,
+            internet_access: None,
+            env_vars: HashMap::new(),
+            metadata: HashMap::new(),
+            providers: Vec::new(),
+            network_policy_ids: Vec::new(),
+            snapshot: None,
+            mounts: Vec::new(),
+            auto_pause: None,
+            idle_pause_seconds: None,
+        }
+    }
+
+    #[test]
+    fn idle_create_fields_serialize_only_when_present() {
+        let bare = create_request();
+        let json = serde_json::to_value(&bare).unwrap();
+        assert!(json.get("auto_pause").is_none(), "{json}");
+        assert!(json.get("idle_pause_seconds").is_none(), "{json}");
+
+        let mut configured = create_request();
+        configured.auto_pause = Some(false);
+        configured.idle_pause_seconds = Some(900);
+        let json = serde_json::to_value(&configured).unwrap();
+        assert_eq!(json["auto_pause"], false);
+        assert_eq!(json["idle_pause_seconds"], 900);
+    }
+
+    #[test]
+    fn idle_update_request_carries_exactly_the_given_fields() {
+        let neither = serde_json::to_value(&SetIdleConfigRequest {
+            auto_pause: None,
+            idle_pause_seconds: None,
+        })
+        .unwrap();
+        assert_eq!(neither, serde_json::json!({}));
+
+        let pause_only = serde_json::to_value(&SetIdleConfigRequest {
+            auto_pause: Some(false),
+            idle_pause_seconds: None,
+        })
+        .unwrap();
+        assert_eq!(pause_only, serde_json::json!({"auto_pause": false}));
+
+        let window_only = serde_json::to_value(&SetIdleConfigRequest {
+            auto_pause: None,
+            idle_pause_seconds: Some(43200),
+        })
+        .unwrap();
+        assert_eq!(
+            window_only,
+            serde_json::json!({"idle_pause_seconds": 43200})
+        );
+    }
+
+    #[test]
+    fn runtime_record_decodes_idle_fields_and_tolerates_their_absence() {
+        let full: Runtime = serde_json::from_value(serde_json::json!({
+            "runtime_id": "r-1", "status": "paused",
+            "auto_pause": true, "idle_pause_seconds": 900, "idle_paused": true,
+        }))
+        .unwrap();
+        assert_eq!(full.auto_pause, Some(true));
+        assert_eq!(full.idle_pause_seconds, Some(900));
+        assert_eq!(full.idle_paused, Some(true));
+
+        let bare: Runtime = serde_json::from_value(serde_json::json!({
+            "runtime_id": "r-1", "status": "running",
+        }))
+        .unwrap();
+        assert_eq!(bare.auto_pause, None);
+        assert_eq!(bare.idle_pause_seconds, None);
+        assert_eq!(bare.idle_paused, None);
     }
 
     #[test]

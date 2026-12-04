@@ -19,12 +19,12 @@ use crate::cli::{
     RuntimeGitBranchArgs, RuntimeGitBranchCreateArgs, RuntimeGitBranchDeleteArgs,
     RuntimeGitCheckoutArgs, RuntimeGitCloneArgs, RuntimeGitCommand, RuntimeGitCommitArgs,
     RuntimeGitFetchArgs, RuntimeGitPullArgs, RuntimeGitPushArgs, RuntimeGitStatusArgs,
-    RuntimeKillArgs, RuntimeListArgs, RuntimeMetricsArgs, RuntimeMountsCommand, RuntimePauseArgs,
-    RuntimePtyAttachArgs, RuntimePtyCommand, RuntimePtyCreateArgs, RuntimePtyGetArgs,
-    RuntimePtyKillArgs, RuntimePtyListArgs, RuntimePtyResizeArgs, RuntimePtySendArgs,
-    RuntimePtySignalArgs, RuntimeResumeArgs, RuntimeRunArgs, RuntimeServiceCommand,
-    RuntimeServiceListArgs, RuntimeServiceRevokeArgs, RuntimeServiceWebUrlArgs, RuntimeShellArgs,
-    RuntimeSshCommand, RuntimeTimeoutArgs,
+    RuntimeIdleArgs, RuntimeKillArgs, RuntimeListArgs, RuntimeMetricsArgs, RuntimeMountsCommand,
+    RuntimePauseArgs, RuntimePtyAttachArgs, RuntimePtyCommand, RuntimePtyCreateArgs,
+    RuntimePtyGetArgs, RuntimePtyKillArgs, RuntimePtyListArgs, RuntimePtyResizeArgs,
+    RuntimePtySendArgs, RuntimePtySignalArgs, RuntimeResumeArgs, RuntimeRunArgs,
+    RuntimeServiceCommand, RuntimeServiceListArgs, RuntimeServiceRevokeArgs,
+    RuntimeServiceWebUrlArgs, RuntimeShellArgs, RuntimeSshCommand, RuntimeTimeoutArgs,
 };
 use crate::ctx::AppContext;
 use crate::output::{self, table};
@@ -52,6 +52,7 @@ pub async fn handle(ctx: &mut AppContext, cmd: RuntimeCommand) -> anyhow::Result
         RuntimeCommand::Pty(args) => pty_command(ctx, args.command).await,
         RuntimeCommand::Git(args) => git(ctx, args.command).await,
         RuntimeCommand::Timeout(args) => set_timeout(ctx, args).await,
+        RuntimeCommand::Idle(args) => set_idle(ctx, args).await,
         RuntimeCommand::Fork(args) => fork(ctx, args).await,
         RuntimeCommand::Commands(args) => commands(ctx, args.command).await,
         RuntimeCommand::Browser(args) => browser(ctx, args.command).await,
@@ -105,6 +106,12 @@ async fn create(ctx: &AppContext, args: RuntimeCreateArgs) -> anyhow::Result<()>
         network_policy_ids: args.network_policies,
         snapshot: args.snapshot,
         mounts,
+        auto_pause: if args.no_auto_pause {
+            Some(false)
+        } else {
+            None
+        },
+        idle_pause_seconds: args.idle_pause_seconds,
     };
 
     let spinner = if ctx.output == crate::cli::OutputFormat::Table {
@@ -1875,6 +1882,36 @@ async fn set_timeout(ctx: &AppContext, args: RuntimeTimeoutArgs) -> anyhow::Resu
             msg.push_str(&format!(" (timeout_at: {at})"));
         }
         output::success(ctx.output, msg);
+    });
+    Ok(())
+}
+
+async fn set_idle(ctx: &AppContext, args: RuntimeIdleArgs) -> anyhow::Result<()> {
+    super::validate_resource_id(&args.id, "runtime")?;
+    if args.auto_pause.is_none() && args.idle_pause_seconds.is_none() {
+        anyhow::bail!("pass --auto-pause and/or --idle-pause-seconds");
+    }
+    let resp = ctx
+        .api
+        .runtime()
+        .set_idle_config(&args.id, args.auto_pause, args.idle_pause_seconds)
+        .await?;
+    output::print_or_json(ctx.output, &resp, || {
+        let mut parts = Vec::new();
+        if let Some(ap) = args.auto_pause {
+            parts.push(format!("auto_pause={ap}"));
+        }
+        if let Some(s) = args.idle_pause_seconds {
+            parts.push(format!("idle_pause_seconds={s}s"));
+        }
+        output::success(
+            ctx.output,
+            format!(
+                "Idle config for runtime {} updated ({})",
+                args.id,
+                parts.join(" ")
+            ),
+        );
     });
     Ok(())
 }

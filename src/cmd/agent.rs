@@ -1385,6 +1385,8 @@ async fn remote_dev(ctx: &AppContext, args: AgentDevArgs) -> Result<()> {
             network_policy_ids: Vec::new(),
             snapshot: None,
             mounts: Vec::new(),
+            auto_pause: None,
+            idle_pause_seconds: None,
         })
         .await?;
     spinner.finish_ok(format!("Runtime {} created", runtime.runtime_id));
