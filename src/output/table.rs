@@ -414,15 +414,17 @@ pub fn template_table(templates: &[Template]) -> Table {
         "CREATED",
     ]);
     for tmpl in templates {
-        // A launchable template is `ready` — except mid-rebuild, whose
-        // latest build still reports `uploading`. An unpublished row
-        // shows its latest build's status (failed, pending, ...) so the
-        // name-holder is visible — and deletable — not silently reserved.
+        // `is_active` is the launchability fact — the same gate runtime
+        // creation applies — so an active row is `ready` even while a
+        // newer build is mid-flight; the old artifacts stay launchable
+        // until the rebuild lands. Build progress lives in the build
+        // views. An unpublished row shows its latest build's status
+        // (failed, pending, ...) so the name-holder is visible — and
+        // deletable — not silently reserved.
         let status = match (
             tmpl.is_active.unwrap_or(false),
             tmpl.latest_build_status.as_deref(),
         ) {
-            (true, Some("uploading")) => "uploading",
             (true, _) => "ready",
             (false, s) => s.unwrap_or("-"),
         };

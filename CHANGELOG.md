@@ -11,6 +11,11 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+- `template list` STATUS now mirrors the launchability gate exactly: an active template displays `ready` even mid-rebuild, since the live artifacts stay usable until the rebuild lands. Build progress remains visible in the build views. Inactive rows continue to show the latest build state.
+
+### Changed
+- `runtime create` now takes `--auto-pause` to opt in to idle auto-pause; the platform default flipped to disabled, so the `--no-auto-pause` opt-out flag (introduced in 0.1.23) is retired — omitting the flag already means off. The `runtime idle` update command is unchanged and remains the way to toggle a live runtime either direction.
+
 ## [0.1.23] - 2026-12-04
 
 ### Added
