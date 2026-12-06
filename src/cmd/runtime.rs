@@ -106,11 +106,7 @@ async fn create(ctx: &AppContext, args: RuntimeCreateArgs) -> anyhow::Result<()>
         network_policy_ids: args.network_policies,
         snapshot: args.snapshot,
         mounts,
-        auto_pause: if args.no_auto_pause {
-            Some(false)
-        } else {
-            None
-        },
+        auto_pause: if args.auto_pause { Some(true) } else { None },
         idle_pause_seconds: args.idle_pause_seconds,
     };
 

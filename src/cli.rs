@@ -1751,9 +1751,9 @@ pub struct RuntimeCreateArgs {
     /// JSON metadata tags
     #[arg(long)]
     pub metadata: Option<String>,
-    /// Disable the idle auto-pause sweep for this runtime (default: enabled)
-    #[arg(long = "no-auto-pause", action = clap::ArgAction::SetTrue)]
-    pub no_auto_pause: bool,
+    /// Enable the idle auto-pause sweep for this runtime (default: disabled — opt-in)
+    #[arg(long = "auto-pause", action = clap::ArgAction::SetTrue)]
+    pub auto_pause: bool,
     /// Verified-quiet idle window in seconds before auto-pause (300–43200, default 1800)
     #[arg(long, value_name = "SECONDS")]
     pub idle_pause_seconds: Option<u64>,
