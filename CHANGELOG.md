@@ -9,8 +9,9 @@ Pre-releases use `X.Y.Z-alpha.N` (for example `0.2.0-alpha.1`) and are published
 as GitHub prereleases so `install` without `GRAVIXLAYER_VERSION` continues to
 resolve the latest **stable** release.
 
-## [Unreleased]
+## [0.1.24] - 2026-12-06
 
+- `runtime create`: `--auto-pause` replaces `--no-auto-pause` — idle auto-pause is opt-in, matching the platform default-off posture; the verified-quiet idle window flag is unchanged.
 - `template list` STATUS now mirrors the launchability gate exactly: an active template displays `ready` even mid-rebuild, since the live artifacts stay usable until the rebuild lands. Build progress remains visible in the build views. Inactive rows continue to show the latest build state.
 
 ### Changed
