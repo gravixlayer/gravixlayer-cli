@@ -1,8 +1,8 @@
 // src/cmd/provider.rs — Secret provider command handlers.
 
 use crate::api::types::{
-    CreateSecretProviderRequest, SecretPairRequest, UpdateSecretProviderRequest,
-    UpdateSecretRequest,
+    CreateSecretCollectionRequest, CreateSecretProviderRequest, SecretPairRequest,
+    UpdateSecretProviderRequest, UpdateSecretRequest,
 };
 use crate::cli::*;
 use crate::ctx::AppContext;
@@ -23,7 +23,77 @@ pub async fn handle(ctx: &AppContext, cmd: ProviderCommand) -> anyhow::Result<()
         ProviderCommand::Attach(args) => attach(ctx, args).await,
         ProviderCommand::Detach(args) => detach(ctx, args).await,
         ProviderCommand::ListAttached(args) => list_attached(ctx, args).await,
+        ProviderCommand::CollectionCreate(args) => collection_create(ctx, args).await,
+        ProviderCommand::CollectionList(args) => collection_list(ctx, args).await,
+        ProviderCommand::CollectionGet(args) => collection_get(ctx, args).await,
+        ProviderCommand::CollectionRevoke(args) => collection_revoke(ctx, args).await,
     }
+}
+
+async fn collection_create(ctx: &AppContext, args: CollectionCreateArgs) -> anyhow::Result<()> {
+    if args.keys.is_empty() {
+        anyhow::bail!("collection-create needs --keys");
+    }
+    let req = CreateSecretCollectionRequest {
+        name: args.name,
+        keys: args.keys,
+        allowed_origins: args.allowed_origins,
+        runtime_id: args.runtime_id,
+        ttl_ms: args.ttl_ms,
+        project_id: args.project_id,
+    };
+    let c = ctx.api.provider().collection_create(&req).await?;
+    output::print_or_json(ctx.output, &c, || {
+        output::kv(ctx.output, "id", &c.id);
+        output::kv(ctx.output, "status", &c.status);
+        if let Some(token) = &c.token {
+            output::kv(ctx.output, "token", token);
+            eprintln!("note: the token is shown exactly once — it is never stored or recoverable");
+        }
+        if let Some(exp) = &c.expires_at {
+            output::kv(ctx.output, "expires_at", exp);
+        }
+    });
+    Ok(())
+}
+
+async fn collection_list(ctx: &AppContext, _args: CollectionListArgs) -> anyhow::Result<()> {
+    let result = ctx.api.provider().collection_list().await?;
+    output::print_or_json(ctx.output, &result, || {
+        for c in &result.collections {
+            println!(
+                "{}  {}  {}  {}",
+                c.id,
+                c.status,
+                c.name,
+                c.expires_at.as_deref().unwrap_or("")
+            );
+        }
+    });
+    Ok(())
+}
+
+async fn collection_get(ctx: &AppContext, args: CollectionGetArgs) -> anyhow::Result<()> {
+    super::validate_resource_id(&args.id, "collection")?;
+    let c = ctx.api.provider().collection_get(&args.id).await?;
+    output::print_or_json(ctx.output, &c, || {
+        output::kv(ctx.output, "id", &c.id);
+        output::kv(ctx.output, "name", &c.name);
+        output::kv(ctx.output, "status", &c.status);
+        if let Some(p) = &c.provider_id {
+            output::kv(ctx.output, "provider_id", p);
+        }
+    });
+    Ok(())
+}
+
+async fn collection_revoke(ctx: &AppContext, args: CollectionRevokeArgs) -> anyhow::Result<()> {
+    super::validate_resource_id(&args.id, "collection")?;
+    let r = ctx.api.provider().collection_revoke(&args.id).await?;
+    output::print_or_json(ctx.output, &r, || {
+        println!("collection {} revoked", args.id);
+    });
+    Ok(())
 }
 
 async fn create(ctx: &AppContext, args: ProviderCreateArgs) -> anyhow::Result<()> {

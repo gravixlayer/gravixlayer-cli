@@ -793,6 +793,44 @@ pub struct SuccessEnvelope {
     pub success: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecretCollection {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub keys: Vec<String>,
+    #[serde(default)]
+    pub allowed_origins: Vec<String>,
+    pub runtime_id: Option<String>,
+    pub status: String,
+    pub provider_id: Option<String>,
+    pub created_at: Option<String>,
+    pub expires_at: Option<String>,
+    pub fulfilled_at: Option<String>,
+    /// Present exactly once — on creation. Never stored server-side.
+    pub token: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecretCollectionList {
+    #[serde(default)]
+    pub collections: Vec<SecretCollection>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CreateSecretCollectionRequest {
+    pub name: String,
+    pub keys: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allowed_origins: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ttl_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CreateSecretProviderRequest {
     pub name: String,

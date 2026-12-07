@@ -29,6 +29,9 @@ pub struct BrowserOpenOptions {
     pub persona: Option<String>,
     pub sign_agent_url: Option<String>,
     pub sign_key_seed: Option<String>,
+    pub captcha_solver_key: Option<String>,
+    pub captcha_solver_vendor: Option<String>,
+    pub captcha_solver_endpoint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -505,6 +508,16 @@ impl<'a> RuntimeBrowserApi<'a> {
                 }
                 if let Some(sign_key_seed) = &options.sign_key_seed {
                     body["sign_key_seed"] = sign_key_seed.clone().into();
+                }
+                if let Some(key) = &options.captcha_solver_key {
+                    let mut solver = json!({"key_secret_ref": key});
+                    if let Some(vendor) = &options.captcha_solver_vendor {
+                        solver["vendor"] = vendor.clone().into();
+                    }
+                    if let Some(endpoint) = &options.captcha_solver_endpoint {
+                        solver["endpoint"] = endpoint.clone().into();
+                    }
+                    body["captcha_solver"] = solver;
                 }
                 self.client.post(self.url(runtime_id, "/open")).json(&body)
             })
@@ -1205,6 +1218,47 @@ impl<'a> RuntimeBrowserApi<'a> {
             body,
         )
         .await
+    }
+
+    /// `POST .../browser/{bid}/action_cancel` — cooperative cancellation of
+    /// a running command; the terminal record reads canceled.
+    pub async fn action_cancel(
+        &self,
+        runtime_id: &str,
+        browser_id: &str,
+        body: Value,
+    ) -> Result<Value, ApiError> {
+        self.post_op(
+            "runtime.browser.action_cancel",
+            runtime_id,
+            browser_id,
+            "/action_cancel",
+            body,
+        )
+        .await
+    }
+
+    /// `POST .../browser/{bid}/fetch` — HTTP GET through the browser's own
+    /// network stack.
+    pub async fn fetch(
+        &self,
+        runtime_id: &str,
+        browser_id: &str,
+        body: Value,
+    ) -> Result<Value, ApiError> {
+        self.post_op("runtime.browser.fetch", runtime_id, browser_id, "/fetch", body).await
+    }
+
+    /// `POST .../browser/{bid}/pause_rules` — declarative human-handoff
+    /// triggers; replace semantics.
+    pub async fn pause_rules(
+        &self,
+        runtime_id: &str,
+        browser_id: &str,
+        body: Value,
+    ) -> Result<Value, ApiError> {
+        self.post_op("runtime.browser.pause_rules", runtime_id, browser_id, "/pause_rules", body)
+            .await
     }
 
     /// `POST .../browser/{bid}/approvals` — `{message, timeout_ms?}`; parks

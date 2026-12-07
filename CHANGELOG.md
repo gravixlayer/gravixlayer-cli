@@ -11,6 +11,10 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+### Added
+- Browser platform depth commands: `runtime browser action-cancel`, `runtime browser fetch`, and `runtime browser pause-rules`.
+- Credential collection commands under `provider`: `collection-create` mints a one-time link (the raw bearer prints exactly once), `collection-list`/`collection-get` are metadata-only, `collection-revoke` kills a pending link.
+
 ## [0.1.26] - 2026-12-07
 
 ### Security

@@ -378,6 +378,12 @@ pub enum RuntimeBrowserCommand {
     CaptchaSolve(RuntimeBrowserCaptchaSolveArgs),
     /// Poll or long-poll an async command's outcome
     ActionStatus(RuntimeBrowserActionStatusArgs),
+    /// Cooperatively cancel a running command
+    ActionCancel(RuntimeBrowserActionCancelArgs),
+    /// HTTP GET through the browser's own network stack
+    Fetch(RuntimeBrowserFetchArgs),
+    /// Set declarative human-handoff triggers (replace semantics)
+    PauseRules(RuntimeBrowserPauseRulesArgs),
     /// Fill many fields in one call, sharing a single settle
     FillForm(RuntimeBrowserFillFormArgs),
     /// Ask an operator for approval (parks until resolved/timeout)
@@ -541,6 +547,16 @@ pub struct RuntimeBrowserOpenArgs {
     /// keypair whose public key is reported on the browser status
     #[arg(long)]
     pub sign_key_seed: Option<String>,
+    /// Arm autonomous captcha solving — the value is a vault secret
+    /// reference for the solver key, never the key material itself
+    #[arg(long)]
+    pub captcha_solver_key: Option<String>,
+    /// Captcha solver vendor preset
+    #[arg(long)]
+    pub captcha_solver_vendor: Option<String>,
+    /// Explicit captcha solver endpoint (overrides the vendor preset)
+    #[arg(long)]
+    pub captcha_solver_endpoint: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -1467,6 +1483,55 @@ pub struct RuntimeBrowserActionStatusArgs {
     /// Long-poll bound (ms) — 0 is a non-blocking poll
     #[arg(long)]
     pub wait_ms: Option<u64>,
+}
+
+#[derive(Debug, Args)]
+pub struct RuntimeBrowserActionCancelArgs {
+    /// Runtime ID (UUID)
+    pub id: String,
+    /// Browser ID (e.g. b1)
+    #[arg(long, default_value = "b1")]
+    pub browser: String,
+    /// Command handle — the idempotency key the action ran with
+    pub command_id: String,
+    /// Bounded wait for the cancellation checkpoint (ms)
+    #[arg(long)]
+    pub grace_ms: Option<u64>,
+}
+
+#[derive(Debug, Args)]
+pub struct RuntimeBrowserFetchArgs {
+    /// Runtime ID (UUID)
+    pub id: String,
+    /// Browser ID (e.g. b1)
+    #[arg(long, default_value = "b1")]
+    pub browser: String,
+    /// URL to fetch — http(s) only
+    pub url: String,
+    /// Target whose context the request rides
+    #[arg(long)]
+    pub target: Option<String>,
+    /// Fetch timeout (ms)
+    #[arg(long)]
+    pub timeout_ms: Option<u64>,
+    /// Response body cap in bytes
+    #[arg(long)]
+    pub max_bytes: Option<u64>,
+    /// Bypass the browser cache
+    #[arg(long)]
+    pub disable_cache: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct RuntimeBrowserPauseRulesArgs {
+    /// Runtime ID (UUID)
+    pub id: String,
+    /// Browser ID (e.g. b1)
+    #[arg(long, default_value = "b1")]
+    pub browser: String,
+    /// Rules as JSON array — [{"kind":"url","pattern":"..."}];
+    /// empty array clears. Reads @file or stdin (-) with the @/- prefix.
+    pub rules: String,
 }
 
 #[derive(Debug, Args)]
@@ -3520,6 +3585,50 @@ pub enum ProviderCommand {
     Detach(ProviderDetachArgs),
     /// List providers attached to a runtime
     ListAttached(ProviderListAttachedArgs),
+    /// Mint a one-time credential-collection link
+    CollectionCreate(CollectionCreateArgs),
+    /// List credential-collection sessions
+    CollectionList(CollectionListArgs),
+    /// Get a collection session's status
+    CollectionGet(CollectionGetArgs),
+    /// Revoke a pending collection link
+    CollectionRevoke(CollectionRevokeArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct CollectionCreateArgs {
+    /// Provider name the collected credentials land under
+    pub name: String,
+    /// Credential keys to collect — comma-separated, e.g. username,password,totp_seed
+    #[arg(long, value_delimiter = ',')]
+    pub keys: Vec<String>,
+    /// Origins every collected value is bound to (repeatable)
+    #[arg(long = "origin")]
+    pub allowed_origins: Vec<String>,
+    /// Runtime the provider attaches to on fulfillment
+    #[arg(long)]
+    pub runtime_id: Option<String>,
+    /// Link time-to-live in milliseconds (max 3600000)
+    #[arg(long)]
+    pub ttl_ms: Option<u64>,
+    /// Project ID for scoping
+    #[arg(long)]
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct CollectionListArgs {}
+
+#[derive(Debug, Args)]
+pub struct CollectionGetArgs {
+    /// Collection session ID
+    pub id: String,
+}
+
+#[derive(Debug, Args)]
+pub struct CollectionRevokeArgs {
+    /// Collection session ID
+    pub id: String,
 }
 
 #[derive(Debug, Args)]

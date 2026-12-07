@@ -2235,6 +2235,9 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
                 persona: a.persona.clone(),
                 sign_agent_url: a.sign_agent_url.clone(),
                 sign_key_seed: a.sign_key_seed.clone(),
+                captcha_solver_key: a.captcha_solver_key.clone(),
+                captcha_solver_vendor: a.captcha_solver_vendor.clone(),
+                captcha_solver_endpoint: a.captcha_solver_endpoint.clone(),
             };
             let b = ctx.api.runtime_browser().open(&a.id, &options).await?;
             output::print_or_json(ctx.output, &b, || {
@@ -3003,6 +3006,60 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
                 .api
                 .runtime_browser()
                 .action_status(&a.id, &a.browser, body)
+                .await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeBrowserCommand::ActionCancel(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            let mut body = serde_json::json!({ "command_id": a.command_id });
+            if let Some(g) = a.grace_ms {
+                body["grace_ms"] = serde_json::json!(g);
+            }
+            let r = ctx
+                .api
+                .runtime_browser()
+                .action_cancel(&a.id, &a.browser, body)
+                .await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeBrowserCommand::Fetch(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            let mut body = serde_json::json!({
+                "method": "GET",
+                "url": a.url,
+                "target_id": a.target.clone().unwrap_or_default(),
+            });
+            if let Some(t) = a.timeout_ms {
+                body["timeout_ms"] = serde_json::json!(t);
+            }
+            if let Some(m) = a.max_bytes {
+                body["max_bytes"] = serde_json::json!(m);
+            }
+            if a.disable_cache {
+                body["disable_cache"] = serde_json::json!(true);
+            }
+            let r = ctx.api.runtime_browser().fetch(&a.id, &a.browser, body).await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeBrowserCommand::PauseRules(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            let raw = if let Some(file) = a.rules.strip_prefix('@') {
+                std::fs::read_to_string(file).map_err(|e| anyhow::anyhow!("reading {file}: {e}"))?
+            } else {
+                a.rules.clone()
+            };
+            let rules: serde_json::Value = serde_json::from_str(&raw)
+                .map_err(|e| anyhow::anyhow!("rules must be a JSON array: {e}"))?;
+            let r = ctx
+                .api
+                .runtime_browser()
+                .pause_rules(&a.id, &a.browser, serde_json::json!({ "rules": rules }))
                 .await?;
             output::print_or_json(ctx.output, &r, || {
                 println!("{r:#}");
