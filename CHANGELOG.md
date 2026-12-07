@@ -11,6 +11,12 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-07
+
+### Security
+- `serde_json` 1.0.149 → 1.0.157 for RUSTSEC-2026-0649 (the v0.1.25 binaries predate this fix; upgrade if you built from source).
+
+
 ## [0.1.25] - 2026-12-07
 
 ### Added
