@@ -9,6 +9,22 @@ Pre-releases use `X.Y.Z-alpha.N` (for example `0.2.0-alpha.1`) and are published
 as GitHub prereleases so `install` without `GRAVIXLAYER_VERSION` continues to
 resolve the latest **stable** release.
 
+## [Unreleased]
+
+### Added
+- `runtime browser` extraction/enterprise surface: `bidi-endpoint` /
+  `bidi-endpoint-stop` manage the WebDriver-BiDi attach endpoint;
+  `wait-control` blocks until a human handoff completes; `captcha-solve`
+  injects a solver-issued challenge token; `action-status` polls or
+  long-polls an async command handle; `fill-form` fills many fields in one
+  call from inline JSON or a file, with per-field outcomes. `runtime browser
+  action` gains `--idempotency-key` (exactly-once browser-scoped dedupe) and
+  `--no-wait` (async acceptance — validated to require the key), plus
+  `--totp-seed` on fill for point-of-use RFC 6238 codes. `runtime browser
+  open` gains `--block-resources` bandwidth policy, `--persona` seeded
+  fingerprints, and `--sign-agent-url` / `--sign-key-seed` request-signing
+  identity.
+
 ## [0.1.24] - 2026-12-06
 
 - `runtime create`: `--auto-pause` replaces `--no-auto-pause` — idle auto-pause is opt-in, matching the platform default-off posture; the verified-quiet idle window flag is unchanged.

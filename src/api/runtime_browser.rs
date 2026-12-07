@@ -16,6 +16,21 @@ fn seg(id: &str) -> String {
     url::form_urlencoded::byte_serialize(id.as_bytes()).collect()
 }
 
+/// Open-time browser configuration — engine basics plus the bandwidth
+/// policy, persona seeding, and request-signing identity.
+#[derive(Debug, Default, Clone)]
+pub struct BrowserOpenOptions {
+    pub engine: String,
+    pub headless: bool,
+    pub profile_dir: String,
+    pub args: Vec<String>,
+    pub url: String,
+    pub block_resources: Vec<String>,
+    pub persona: Option<String>,
+    pub sign_agent_url: Option<String>,
+    pub sign_key_seed: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowserInfo {
     pub browser_id: String,
@@ -462,26 +477,34 @@ impl<'a> RuntimeBrowserApi<'a> {
     pub async fn open(
         &self,
         runtime_id: &str,
-        engine: &str,
-        headless: bool,
-        profile_dir: &str,
-        args: &[String],
-        url: &str,
+        options: &BrowserOpenOptions,
     ) -> Result<BrowserInfo, ApiError> {
         self.client
             .execute("runtime.browser.open", || {
                 let mut body = json!({
-                    "engine": engine,
-                    "headless": headless,
+                    "engine": if options.engine.is_empty() { "chromium" } else { options.engine.as_str() },
+                    "headless": options.headless,
                 });
-                if !profile_dir.is_empty() {
-                    body["profile_dir"] = profile_dir.into();
+                if !options.profile_dir.is_empty() {
+                    body["profile_dir"] = options.profile_dir.clone().into();
                 }
-                if !args.is_empty() {
-                    body["args"] = args.to_vec().into();
+                if !options.args.is_empty() {
+                    body["args"] = options.args.clone().into();
                 }
-                if !url.is_empty() {
-                    body["url"] = url.into();
+                if !options.url.is_empty() {
+                    body["url"] = options.url.clone().into();
+                }
+                if !options.block_resources.is_empty() {
+                    body["block_resources"] = options.block_resources.clone().into();
+                }
+                if let Some(persona) = &options.persona {
+                    body["persona"] = persona.clone().into();
+                }
+                if let Some(sign_agent_url) = &options.sign_agent_url {
+                    body["sign_agent_url"] = sign_agent_url.clone().into();
+                }
+                if let Some(sign_key_seed) = &options.sign_key_seed {
+                    body["sign_key_seed"] = sign_key_seed.clone().into();
                 }
                 self.client.post(self.url(runtime_id, "/open")).json(&body)
             })
@@ -1092,6 +1115,94 @@ impl<'a> RuntimeBrowserApi<'a> {
             browser_id,
             "/cdp_endpoint/stop",
             json!({}),
+        )
+        .await
+    }
+
+    /// `POST .../browser/{bid}/bidi_endpoint` — `{port?, token?}` →
+    /// `{port, path, token}`; the attach point for BiDi-speaking drivers.
+    pub async fn bidi_endpoint(
+        &self,
+        runtime_id: &str,
+        browser_id: &str,
+        body: Value,
+    ) -> Result<Value, ApiError> {
+        self.post_op(
+            "runtime.browser.bidi_endpoint",
+            runtime_id,
+            browser_id,
+            "/bidi_endpoint",
+            body,
+        )
+        .await
+    }
+
+    /// `POST .../browser/{bid}/bidi_endpoint/stop` — tears down the endpoint.
+    pub async fn bidi_endpoint_stop(
+        &self,
+        runtime_id: &str,
+        browser_id: &str,
+    ) -> Result<Value, ApiError> {
+        self.post_op(
+            "runtime.browser.bidi_endpoint.stop",
+            runtime_id,
+            browser_id,
+            "/bidi_endpoint/stop",
+            json!({}),
+        )
+        .await
+    }
+
+    /// `POST .../browser/{bid}/wait_control` — blocks until the control mode
+    /// completes a human handoff; a timeout returns the live mode.
+    pub async fn wait_control(
+        &self,
+        runtime_id: &str,
+        browser_id: &str,
+        body: Value,
+    ) -> Result<Value, ApiError> {
+        self.post_op(
+            "runtime.browser.wait_control",
+            runtime_id,
+            browser_id,
+            "/wait_control",
+            body,
+        )
+        .await
+    }
+
+    /// `POST .../browser/{bid}/captcha_solve` — injects a solver-issued
+    /// challenge token into the detected widget.
+    pub async fn captcha_solve(
+        &self,
+        runtime_id: &str,
+        browser_id: &str,
+        body: Value,
+    ) -> Result<Value, ApiError> {
+        self.post_op(
+            "runtime.browser.captcha_solve",
+            runtime_id,
+            browser_id,
+            "/captcha_solve",
+            body,
+        )
+        .await
+    }
+
+    /// `POST .../browser/{bid}/action_status` — polls or long-polls an async
+    /// command handle to terminal state.
+    pub async fn action_status(
+        &self,
+        runtime_id: &str,
+        browser_id: &str,
+        body: Value,
+    ) -> Result<Value, ApiError> {
+        self.post_op(
+            "runtime.browser.action_status",
+            runtime_id,
+            browser_id,
+            "/action_status",
+            body,
         )
         .await
     }
@@ -1836,7 +1947,7 @@ mod tests {
     use secrecy::SecretString;
     use serde_json::json;
 
-    use super::ApiClient;
+    use super::{ApiClient, BrowserOpenOptions};
 
     const RT: &str = "11111111-2222-3333-4444-555555555555";
 
@@ -2107,16 +2218,101 @@ mod tests {
             .runtime_browser()
             .open(
                 RT,
-                "chromium",
-                true,
-                "/tmp/prof",
-                &["--window-size=800,600".to_string()],
-                "https://example.com/",
+                &BrowserOpenOptions {
+                    engine: "chromium".into(),
+                    headless: true,
+                    profile_dir: "/tmp/prof".into(),
+                    args: vec!["--window-size=800,600".to_string()],
+                    url: "https://example.com/".into(),
+                    ..Default::default()
+                },
             )
             .await
             .unwrap();
         m.assert_async().await;
         assert_eq!(b.browser_id, "b9");
+    }
+
+    #[tokio::test]
+    async fn open_serializes_extras_and_omits_defaults() {
+        let server = MockServer::start_async().await;
+        let m = server
+            .mock_async(|when, then| {
+                when.method(POST).path(path("browser/open")).json_body(json!({
+                    "engine": "chromium", "headless": false,
+                    "block_resources": ["image", "media"],
+                    "persona": "sess-42",
+                    "sign_agent_url": "https://keys.example.com/.well-known/http-message-signatures-directory",
+                }));
+                then.status(200).json_body(json!({
+                    "browser_id": "b9", "engine": "chromium", "headless": false,
+                }));
+            })
+            .await;
+        let extras = BrowserOpenOptions {
+            block_resources: vec!["image".into(), "media".into()],
+            persona: Some("sess-42".into()),
+            sign_agent_url: Some(
+                "https://keys.example.com/.well-known/http-message-signatures-directory".into(),
+            ),
+            // Absent fields must not serialize — the wire shape stays
+            // minimal when they are unset.
+            ..Default::default()
+        };
+        client(&server)
+            .runtime_browser()
+            .open(RT, &extras)
+            .await
+            .unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn standalone_endpoints_hit_their_routes() {
+        let server = MockServer::start_async().await;
+        let body = json!({"mode": "agent", "timeout_ms": 30000});
+        let m = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(path("browser/b1/wait_control"))
+                    .json_body(body.clone());
+                then.status(200).json_body(json!({"mode": "agent"}));
+            })
+            .await;
+        client(&server)
+            .runtime_browser()
+            .wait_control(RT, "b1", body)
+            .await
+            .unwrap();
+        m.assert_async().await;
+
+        for (suffix, op_body) in [
+            ("/bidi_endpoint", json!({"port": 9333})),
+            ("/bidi_endpoint/stop", json!({})),
+            ("/captcha_solve", json!({"token": "tok", "target_id": ""})),
+            (
+                "/action_status",
+                json!({"command_id": "k1", "wait_ms": 5000}),
+            ),
+        ] {
+            let m = server
+                .mock_async(|when, then| {
+                    when.method(POST)
+                        .path(path(&format!("browser/b1{suffix}")))
+                        .json_body(op_body.clone());
+                    then.status(200).json_body(json!({"ok": true}));
+                })
+                .await;
+            let c = client(&server);
+            let api = c.runtime_browser();
+            match suffix {
+                "/bidi_endpoint" => api.bidi_endpoint(RT, "b1", op_body).await.unwrap(),
+                "/bidi_endpoint/stop" => api.bidi_endpoint_stop(RT, "b1").await.unwrap(),
+                "/captcha_solve" => api.captcha_solve(RT, "b1", op_body).await.unwrap(),
+                _ => api.action_status(RT, "b1", op_body).await.unwrap(),
+            };
+            m.assert_async().await;
+        }
     }
 
     #[tokio::test]

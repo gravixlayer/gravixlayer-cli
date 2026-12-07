@@ -366,6 +366,18 @@ pub enum RuntimeBrowserCommand {
     CdpEndpoint(RuntimeBrowserCdpEndpointArgs),
     /// Tear down the CDP bridge
     CdpEndpointStop(RuntimeBrowserIdArgs),
+    /// Start the tokened WebDriver-BiDi endpoint for BiDi-speaking drivers
+    BidiEndpoint(RuntimeBrowserCdpEndpointArgs),
+    /// Tear down the BiDi endpoint
+    BidiEndpointStop(RuntimeBrowserIdArgs),
+    /// Block until the control mode completes a human handoff
+    WaitControl(RuntimeBrowserWaitControlArgs),
+    /// Inject a solver-issued captcha challenge token
+    CaptchaSolve(RuntimeBrowserCaptchaSolveArgs),
+    /// Poll or long-poll an async command's outcome
+    ActionStatus(RuntimeBrowserActionStatusArgs),
+    /// Fill many fields in one call, sharing a single settle
+    FillForm(RuntimeBrowserFillFormArgs),
     /// Ask an operator for approval (parks until resolved/timeout)
     ApprovalRequest(RuntimeBrowserApprovalArgs),
     /// Resolve a pending approval
@@ -510,6 +522,23 @@ pub struct RuntimeBrowserOpenArgs {
     /// Initial URL
     #[arg(long)]
     pub url: Option<String>,
+    /// Resource classes to drop for the browser's lifetime —
+    /// comma-separated image|media|font|stylesheet. Proxied egress is
+    /// metered, so this is the largest bandwidth-cost lever a session has
+    #[arg(long, value_delimiter = ',')]
+    pub block_resources: Vec<String>,
+    /// Deterministic persona seed — same seed generates the same coherent
+    /// device persona
+    #[arg(long)]
+    pub persona: Option<String>,
+    /// HTTP message-signatures identity — every outbound request carries
+    /// verifiable signature headers; the URL publishes the key directory
+    #[arg(long)]
+    pub sign_agent_url: Option<String>,
+    /// ed25519 signing seed (base64, 32 bytes) — empty means an ephemeral
+    /// keypair whose public key is reported on the browser status
+    #[arg(long)]
+    pub sign_key_seed: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -668,6 +697,18 @@ pub struct RuntimeBrowserActionArgs {
     /// Click count for click (2 = double-click)
     #[arg(long)]
     pub click_count: Option<u32>,
+    /// RFC 6238 seed (base32) for fill/type — the time-stepped code is
+    /// derived at the point of use and never appears in any output
+    #[arg(long)]
+    pub totp_seed: Option<String>,
+    /// Exactly-once key, scoped to the browser — a duplicate delivery
+    /// returns the original outcome instead of re-executing
+    #[arg(long)]
+    pub idempotency_key: Option<String>,
+    /// Run async — returns after acceptance; collect the outcome with
+    /// action-status. Requires --idempotency-key
+    #[arg(long)]
+    pub no_wait: bool,
     /// Skip the actionability gate
     #[arg(long)]
     pub force: bool,
@@ -1380,6 +1421,78 @@ pub struct RuntimeBrowserCdpEndpointArgs {
     /// Auth token — minted when omitted
     #[arg(long)]
     pub token: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct RuntimeBrowserWaitControlArgs {
+    /// Runtime ID (UUID)
+    pub id: String,
+    /// Browser ID (e.g. b1)
+    #[arg(long, default_value = "b1")]
+    pub browser: String,
+    /// Control mode to wait for: shared | human | agent
+    pub mode: String,
+    /// Wait bound (ms) — 0 uses the server default (120s, capped 1h); a
+    /// timeout returns the live mode rather than an error
+    #[arg(long)]
+    pub timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Args)]
+pub struct RuntimeBrowserCaptchaSolveArgs {
+    /// Runtime ID (UUID)
+    pub id: String,
+    /// Browser ID (e.g. b1)
+    #[arg(long, default_value = "b1")]
+    pub browser: String,
+    /// Solver-issued challenge token — obtain it from your solver service
+    /// for the sitekey/provider on the captcha event
+    pub token: String,
+    /// Target (tab) ID
+    #[arg(long)]
+    pub tab: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct RuntimeBrowserActionStatusArgs {
+    /// Runtime ID (UUID)
+    pub id: String,
+    /// Browser ID (e.g. b1)
+    #[arg(long, default_value = "b1")]
+    pub browser: String,
+    /// Command handle — the idempotency key the action ran with
+    pub command_id: String,
+    /// Long-poll bound (ms) — 0 is a non-blocking poll
+    #[arg(long)]
+    pub wait_ms: Option<u64>,
+}
+
+#[derive(Debug, Args)]
+pub struct RuntimeBrowserFillFormArgs {
+    /// Runtime ID (UUID)
+    pub id: String,
+    /// Browser ID (e.g. b1)
+    #[arg(long, default_value = "b1")]
+    pub browser: String,
+    /// Fields as a JSON array — each entry `{"target":{...},"text":"...",
+    /// "secret_value":true,"allowed_origins":[...],"totp_seed":"..."}`
+    #[arg(long, conflicts_with = "fields_file")]
+    pub fields: Option<String>,
+    /// Fields JSON from a file
+    #[arg(long)]
+    pub fields_file: Option<String>,
+    /// Target (tab) ID
+    #[arg(long)]
+    pub tab: Option<String>,
+    /// Exactly-once key, scoped to the browser
+    #[arg(long)]
+    pub idempotency_key: Option<String>,
+    /// Run async — collect the outcome with action-status
+    #[arg(long)]
+    pub no_wait: bool,
+    /// Skip the post-action settle wait
+    #[arg(long)]
+    pub no_settle: bool,
 }
 
 #[derive(Debug, Args)]

@@ -2225,18 +2225,18 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
     match cmd {
         RuntimeBrowserCommand::Open(a) => {
             super::validate_resource_id(&a.id, "runtime")?;
-            let b = ctx
-                .api
-                .runtime_browser()
-                .open(
-                    &a.id,
-                    &a.engine,
-                    a.headless,
-                    a.profile_dir.as_deref().unwrap_or(""),
-                    &a.args,
-                    a.url.as_deref().unwrap_or(""),
-                )
-                .await?;
+            let options = crate::api::runtime_browser::BrowserOpenOptions {
+                engine: a.engine.clone(),
+                headless: a.headless,
+                profile_dir: a.profile_dir.clone().unwrap_or_default(),
+                args: a.args.clone(),
+                url: a.url.clone().unwrap_or_default(),
+                block_resources: a.block_resources.clone(),
+                persona: a.persona.clone(),
+                sign_agent_url: a.sign_agent_url.clone(),
+                sign_key_seed: a.sign_key_seed.clone(),
+            };
+            let b = ctx.api.runtime_browser().open(&a.id, &options).await?;
             output::print_or_json(ctx.output, &b, || {
                 println!("browser_id: {}", b.browser_id);
                 println!("engine: {}", b.engine);
@@ -2417,6 +2417,16 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
             if let Some(t) = a.target_timeout_ms {
                 body["target_timeout_ms"] = serde_json::json!(t);
             }
+            if let Some(k) = a.idempotency_key.as_deref() {
+                body["idempotency_key"] = serde_json::json!(k);
+            }
+            if a.no_wait {
+                anyhow::ensure!(
+                    a.idempotency_key.is_some(),
+                    "--no-wait requires --idempotency-key — async without idempotency is retry-unsafe"
+                );
+                body["wait"] = serde_json::json!(false);
+            }
             match a.verb.as_str() {
                 "click" | "dblclick" | "hover" | "scroll" => {}
                 "fill" => {
@@ -2424,6 +2434,9 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
                         body["secret_ref"] = serde_json::json!(sr);
                     } else {
                         body["text"] = serde_json::json!(a.value.as_deref().unwrap_or(""));
+                    }
+                    if let Some(ts) = a.totp_seed.as_deref() {
+                        body["totp_seed"] = serde_json::json!(ts);
                     }
                 }
                 "type" => {
@@ -2915,6 +2928,124 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
                 .await?;
             output::print_or_json(ctx.output, &r, || {
                 println!("{r:#}");
+            });
+        }
+        RuntimeBrowserCommand::BidiEndpoint(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            let mut body = serde_json::json!({});
+            if let Some(p) = a.port {
+                body["port"] = serde_json::json!(p);
+            }
+            if let Some(t) = &a.token {
+                body["token"] = serde_json::json!(t);
+            }
+            let r = ctx
+                .api
+                .runtime_browser()
+                .bidi_endpoint(&a.id, &a.browser, body)
+                .await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeBrowserCommand::BidiEndpointStop(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            let r = ctx
+                .api
+                .runtime_browser()
+                .bidi_endpoint_stop(&a.id, &a.browser)
+                .await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeBrowserCommand::WaitControl(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            anyhow::ensure!(
+                matches!(a.mode.as_str(), "shared" | "human" | "agent"),
+                "mode must be shared|human|agent"
+            );
+            let mut body = serde_json::json!({ "mode": a.mode });
+            if let Some(t) = a.timeout_ms {
+                body["timeout_ms"] = serde_json::json!(t);
+            }
+            let r = ctx
+                .api
+                .runtime_browser()
+                .wait_control(&a.id, &a.browser, body)
+                .await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeBrowserCommand::CaptchaSolve(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            let body = serde_json::json!({
+                "token": a.token,
+                "target_id": a.tab.as_deref().unwrap_or(""),
+            });
+            let r = ctx
+                .api
+                .runtime_browser()
+                .captcha_solve(&a.id, &a.browser, body)
+                .await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeBrowserCommand::ActionStatus(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            let mut body = serde_json::json!({ "command_id": a.command_id });
+            if let Some(w) = a.wait_ms {
+                body["wait_ms"] = serde_json::json!(w);
+            }
+            let r = ctx
+                .api
+                .runtime_browser()
+                .action_status(&a.id, &a.browser, body)
+                .await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeBrowserCommand::FillForm(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            let raw = match (&a.fields, &a.fields_file) {
+                (Some(inline), _) => inline.clone(),
+                (None, Some(file)) => std::fs::read_to_string(file)
+                    .map_err(|e| anyhow::anyhow!("reading {file}: {e}"))?,
+                (None, None) => anyhow::bail!("fill-form needs --fields or --fields-file"),
+            };
+            let fields: serde_json::Value =
+                serde_json::from_str(&raw).map_err(|e| anyhow::anyhow!("fields JSON: {e}"))?;
+            anyhow::ensure!(fields.is_array(), "fields must be a JSON array");
+            if a.no_wait {
+                anyhow::ensure!(
+                    a.idempotency_key.is_some(),
+                    "--no-wait requires --idempotency-key — async without idempotency is retry-unsafe"
+                );
+            }
+            let mut body = serde_json::json!({
+                "fields": fields,
+                "target_id": a.tab.as_deref().unwrap_or(""),
+                "settle": !a.no_settle,
+            });
+            if let Some(k) = a.idempotency_key.as_deref() {
+                body["idempotency_key"] = serde_json::json!(k);
+            }
+            if a.no_wait {
+                body["wait"] = serde_json::json!(false);
+            }
+            let r = ctx
+                .api
+                .runtime_browser()
+                .action(&a.id, &a.browser, "fill_form", body)
+                .await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!(
+                    "ok={} navigated={} settled={}",
+                    r.ok, r.navigated, r.settled
+                );
             });
         }
         RuntimeBrowserCommand::ApprovalRequest(a) => {
