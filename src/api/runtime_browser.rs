@@ -1246,7 +1246,14 @@ impl<'a> RuntimeBrowserApi<'a> {
         browser_id: &str,
         body: Value,
     ) -> Result<Value, ApiError> {
-        self.post_op("runtime.browser.fetch", runtime_id, browser_id, "/fetch", body).await
+        self.post_op(
+            "runtime.browser.fetch",
+            runtime_id,
+            browser_id,
+            "/fetch",
+            body,
+        )
+        .await
     }
 
     /// `POST .../browser/{bid}/pause_rules` — declarative human-handoff
@@ -1257,8 +1264,14 @@ impl<'a> RuntimeBrowserApi<'a> {
         browser_id: &str,
         body: Value,
     ) -> Result<Value, ApiError> {
-        self.post_op("runtime.browser.pause_rules", runtime_id, browser_id, "/pause_rules", body)
-            .await
+        self.post_op(
+            "runtime.browser.pause_rules",
+            runtime_id,
+            browser_id,
+            "/pause_rules",
+            body,
+        )
+        .await
     }
 
     /// `POST .../browser/{bid}/approvals` — `{message, timeout_ms?}`; parks

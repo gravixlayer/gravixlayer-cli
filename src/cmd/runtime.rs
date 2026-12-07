@@ -3042,7 +3042,11 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
             if a.disable_cache {
                 body["disable_cache"] = serde_json::json!(true);
             }
-            let r = ctx.api.runtime_browser().fetch(&a.id, &a.browser, body).await?;
+            let r = ctx
+                .api
+                .runtime_browser()
+                .fetch(&a.id, &a.browser, body)
+                .await?;
             output::print_or_json(ctx.output, &r, || {
                 println!("{r:#}");
             });

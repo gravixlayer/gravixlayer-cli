@@ -252,25 +252,33 @@ impl<'a> ProviderApi<'a> {
     ) -> Result<SecretCollection, ApiError> {
         let url = self.collections_base();
         self.client
-            .execute("collection.create", || self.client.post(url.clone()).json(req))
+            .execute("collection.create", || {
+                self.client.post(url.clone()).json(req)
+            })
             .await
     }
 
     /// `GET /v1/identity/collections`
     pub async fn collection_list(&self) -> Result<SecretCollectionList, ApiError> {
         let url = self.collections_base();
-        self.client.execute("collection.list", || self.client.get(url.clone())).await
+        self.client
+            .execute("collection.list", || self.client.get(url.clone()))
+            .await
     }
 
     /// `GET /v1/identity/collections/{id}`
     pub async fn collection_get(&self, id: &str) -> Result<SecretCollection, ApiError> {
         let url = format!("{}/{}", self.collections_base(), id);
-        self.client.execute("collection.get", || self.client.get(url.clone())).await
+        self.client
+            .execute("collection.get", || self.client.get(url.clone()))
+            .await
     }
 
     /// `DELETE /v1/identity/collections/{id}`
     pub async fn collection_revoke(&self, id: &str) -> Result<SuccessEnvelope, ApiError> {
         let url = format!("{}/{}", self.collections_base(), id);
-        self.client.execute("collection.revoke", || self.client.delete(url.clone())).await
+        self.client
+            .execute("collection.revoke", || self.client.delete(url.clone()))
+            .await
     }
 }
