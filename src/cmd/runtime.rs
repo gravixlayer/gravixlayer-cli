@@ -2238,6 +2238,20 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
                 captcha_solver_key: a.captcha_solver_key.clone(),
                 captcha_solver_vendor: a.captcha_solver_vendor.clone(),
                 captcha_solver_endpoint: a.captcha_solver_endpoint.clone(),
+                fingerprint: match a.fingerprint_json.as_deref() {
+                    Some(raw) => {
+                        let v: serde_json::Value =
+                            serde_json::from_str(raw).with_context(|| {
+                                format!("--fingerprint-json must be a JSON object, got {raw:?}")
+                            })?;
+                        anyhow::ensure!(
+                            v.is_object(),
+                            "--fingerprint-json must be a JSON object of fingerprint claims (user_agent, screen_width, hardware_concurrency, ...)"
+                        );
+                        Some(v)
+                    }
+                    None => None,
+                },
             };
             let b = ctx.api.runtime_browser().open(&a.id, &options).await?;
             output::print_or_json(ctx.output, &b, || {
@@ -2535,8 +2549,17 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
             let r = ctx
                 .api
                 .runtime_browser()
-                .download_get(&a.id, &a.browser, &a.download_id)
+                .download_get(&a.id, &a.browser, &a.download_id, a.meta_only, a.checksum)
                 .await?;
+            if a.meta_only {
+                output::print_or_json(ctx.output, &r.entry, || {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&r.entry).unwrap_or_default()
+                    );
+                });
+                return Ok(());
+            }
             let out = a
                 .out
                 .clone()
@@ -2555,7 +2578,22 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
                 .decode(b64)
                 .context("decode download")?;
             tokio::fs::write(&out, &bytes).await?;
-            println!("wrote {} ({}B)", out, bytes.len());
+            if a.checksum {
+                let server_sum = r.sha256.clone().ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "--checksum requested but the server response carries no digest"
+                    )
+                })?;
+                use sha2::Digest;
+                let local = format!("{:x}", sha2::Sha256::digest(&bytes));
+                anyhow::ensure!(
+                    local == server_sum,
+                    "checksum mismatch: wrote {local} but the server reports {server_sum} — the file on disk is not what the browser produced"
+                );
+                println!("wrote {} ({}B, sha256 verified)", out, bytes.len());
+            } else {
+                println!("wrote {} ({}B)", out, bytes.len());
+            }
         }
         RuntimeBrowserCommand::Pdf(a) => {
             super::validate_resource_id(&a.id, "runtime")?;

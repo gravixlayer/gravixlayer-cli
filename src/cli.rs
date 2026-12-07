@@ -539,6 +539,12 @@ pub struct RuntimeBrowserOpenArgs {
     /// device persona
     #[arg(long)]
     pub persona: Option<String>,
+    /// Explicit fingerprint claims as JSON — `{"user_agent":"...",
+    /// "screen_width":1920,"hardware_concurrency":8,...}`. The complete form;
+    /// generated personas (--persona) draw a coherent tuple and explicit
+    /// claims override per field
+    #[arg(long)]
+    pub fingerprint_json: Option<String>,
     /// HTTP message-signatures identity — every outbound request carries
     /// verifiable signature headers; the URL publishes the key directory
     #[arg(long)]
@@ -756,6 +762,13 @@ pub struct RuntimeBrowserDownloadArgs {
     /// Output file (defaults to the download's filename)
     #[arg(long)]
     pub out: Option<String>,
+    /// Entry metadata only — no file bytes
+    #[arg(long)]
+    pub meta_only: bool,
+    /// Verify integrity: request the server's SHA-256 and check the written
+    /// bytes match — a mismatch is a hard failure, not a warning
+    #[arg(long)]
+    pub checksum: bool,
 }
 
 #[derive(Debug, Args)]

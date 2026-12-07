@@ -32,6 +32,7 @@ pub struct BrowserOpenOptions {
     pub captcha_solver_key: Option<String>,
     pub captcha_solver_vendor: Option<String>,
     pub captcha_solver_endpoint: Option<String>,
+    pub fingerprint: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -310,6 +311,9 @@ pub struct DownloadGetResponse {
     /// base64 file payload — null for `meta_only`.
     #[serde(default)]
     pub data: Option<String>,
+    /// SHA-256 hex digest of the file bytes — present when `want_checksum`.
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -508,6 +512,9 @@ impl<'a> RuntimeBrowserApi<'a> {
                 }
                 if let Some(sign_key_seed) = &options.sign_key_seed {
                     body["sign_key_seed"] = sign_key_seed.clone().into();
+                }
+                if let Some(fp) = &options.fingerprint {
+                    body["fingerprint"] = fp.clone();
                 }
                 if let Some(key) = &options.captcha_solver_key {
                     let mut solver = json!({"key_secret_ref": key});
@@ -730,10 +737,29 @@ impl<'a> RuntimeBrowserApi<'a> {
         runtime_id: &str,
         browser_id: &str,
         download_id: &str,
+        meta_only: bool,
+        want_checksum: bool,
     ) -> Result<DownloadGetResponse, ApiError> {
+        let mut qs: Vec<&str> = Vec::new();
+        if meta_only {
+            qs.push("meta_only=true");
+        }
+        if want_checksum {
+            qs.push("want_checksum=true");
+        }
+        let suffix = if qs.is_empty() {
+            String::new()
+        } else {
+            format!("?{}", qs.join("&"))
+        };
         let url = self.url(
             runtime_id,
-            &format!("/{}/downloads/{}", seg(browser_id), seg(download_id)),
+            &format!(
+                "/{}/downloads/{}{}",
+                seg(browser_id),
+                seg(download_id),
+                suffix
+            ),
         );
         self.client
             .execute("runtime.browser.download_get", || {
@@ -2612,7 +2638,7 @@ mod tests {
             .await;
         client(&server)
             .runtime_browser()
-            .download_get(RT, "b?1", "d#x")
+            .download_get(RT, "b?1", "d#x", false, false)
             .await
             .unwrap();
         m.assert_async().await;

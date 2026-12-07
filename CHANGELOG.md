@@ -15,6 +15,10 @@ resolve the latest **stable** release.
 - Browser platform depth commands: `runtime browser action-cancel`, `runtime browser fetch`, and `runtime browser pause-rules`.
 - Credential collection commands under `provider`: `collection-create` mints a one-time link (the raw bearer prints exactly once), `collection-list`/`collection-get` are metadata-only, `collection-revoke` kills a pending link.
 
+### Added
+- `runtime browser open --fingerprint-json` — explicit fingerprint claims as a JSON object, validated at the CLI boundary (malformed JSON and non-object shapes fail loudly with guidance). Generated personas via `--persona` remain the ergonomic default; explicit claims override per field.
+- `runtime browser download --checksum` — requests the server's SHA-256 and verifies the written bytes match before reporting success; a mismatch is a hard failure naming both digests, because a file that is not what the browser produced is not a download. `--meta-only` inspects the entry without pulling bytes.
+
 ## [0.1.26] - 2026-12-07
 
 ### Security
