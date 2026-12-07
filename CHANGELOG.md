@@ -11,6 +11,8 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-07
+
 ### Added
 - `domains` command family — the full custom-domains surface:
   `create` / `list` / `get` / `verify` / `delete` manage ownership
