@@ -1462,3 +1462,125 @@ mod tests {
         assert!(!cmd.timed_out);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Custom domains — /v1/domains
+// ---------------------------------------------------------------------------
+
+/// One DNS record the tenant must configure, presented verbatim because it
+/// exists to be copied into a DNS provider.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DnsInstruction {
+    #[serde(rename = "type", default)]
+    pub record_type: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+/// An ownership challenge and its lifecycle state: pending until proven,
+/// verified once the token is sighted at the authoritative nameservers,
+/// lapsed after seven consecutive days absent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DomainVerification {
+    pub id: String,
+    #[serde(default)]
+    pub domain: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub verification: Option<DnsInstruction>,
+    #[serde(default)]
+    pub verified_at: Option<String>,
+    #[serde(default)]
+    pub last_checked_at: Option<String>,
+    #[serde(default)]
+    pub last_seen_at: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+/// Response for `POST /v1/domains/<id>/verify` — the verification object
+/// flattened together with the completion fields.
+///
+/// `check_error` is present only when verification did not complete: true
+/// means the authoritative check itself could not run (retry — `records_seen`
+/// is empty because nothing was read); false means the check completed and
+/// the token is genuinely absent (fix the DNS).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DomainVerifyResult {
+    #[serde(flatten)]
+    pub verification: DomainVerification,
+    #[serde(default)]
+    pub completed: bool,
+    #[serde(default)]
+    pub records_seen: Vec<String>,
+    #[serde(default)]
+    pub check_error: Option<bool>,
+}
+
+/// What an attached hostname serves. All variants empty means unbound —
+/// the runtime it pointed at ended, and the certificate, the verification,
+/// and the row all persist for a re-point.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DomainRouteTarget {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub runtime_id: Option<String>,
+    #[serde(default)]
+    pub port: Option<u32>,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+}
+
+/// One custom hostname bound to one re-pointable target.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DomainRoute {
+    pub id: String,
+    #[serde(default)]
+    pub hostname: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub target: Option<DomainRouteTarget>,
+    #[serde(default)]
+    pub region: String,
+    #[serde(default)]
+    pub dns: Option<DnsInstruction>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+/// Response for `GET /v1/domains`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DomainListEnvelope {
+    #[serde(default)]
+    pub domains: Vec<DomainVerification>,
+}
+
+/// Response for `GET /v1/domains/routes`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DomainRouteListEnvelope {
+    #[serde(default)]
+    pub routes: Vec<DomainRoute>,
+}
+
+/// Body for `POST /v1/domains/routes` and `PATCH /v1/domains/routes/<id>`.
+/// Exactly one target family: `runtime_id`+`port`, or `agent_id`.
+#[derive(Debug, Clone, Serialize)]
+pub struct DomainRouteTargetRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+}

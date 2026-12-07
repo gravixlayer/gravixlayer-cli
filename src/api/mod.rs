@@ -13,6 +13,7 @@
 
 pub mod agent;
 pub mod billing;
+pub mod domains;
 pub mod error;
 pub mod network_policy;
 pub mod provider;
@@ -353,6 +354,11 @@ impl ApiClient {
     /// Storage mounts: buckets and runtime mounts.
     pub fn storage(&self) -> storage::StorageApi<'_> {
         storage::StorageApi::new(self)
+    }
+
+    /// Custom domains: ownership verification and hostname routes.
+    pub fn domains(&self) -> domains::DomainsApi<'_> {
+        domains::DomainsApi::new(self)
     }
 
     pub fn runtime_files(&self) -> runtime_files::RuntimeFilesApi<'_> {

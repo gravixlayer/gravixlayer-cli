@@ -99,6 +99,8 @@ pub enum Commands {
     Package(PackageArgs),
     /// Manage buckets and runtime mounts
     Storage(StorageArgs),
+    /// Verify custom domains and manage hostname routes
+    Domains(DomainsArgs),
     /// Generate shell completions
     Completions(CompletionsArgs),
     /// Diagnose local CLI install / auth / config
@@ -4043,6 +4045,96 @@ pub struct StorageBucketConnectArgs {
     #[arg(long)]
     pub external_id: Option<String>,
     /// Project ID for scoping
+    #[arg(long)]
+    pub project_id: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Custom domains
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Args)]
+pub struct DomainsArgs {
+    #[command(subcommand)]
+    pub command: DomainsCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DomainsCommand {
+    /// Open a verification challenge for a domain
+    Create(DomainsCreateArgs),
+    /// List domains and their verification state
+    List,
+    /// Show one verification with its DNS instructions
+    Get(DomainsIdArgs),
+    /// Check the authoritative nameservers for the challenge token
+    Verify(DomainsIdArgs),
+    /// Withdraw a verification (existing routes keep serving)
+    Delete(DomainsIdArgs),
+    /// Attach a hostname to a web service or agent endpoint
+    Attach(DomainsAttachArgs),
+    /// List attached hostname routes
+    Routes,
+    /// Show one route with its DNS instructions
+    Route(DomainsRouteIdArgs),
+    /// Re-point a route to a new target (no re-verification, no cert re-issuance)
+    Repoint(DomainsRepointArgs),
+    /// Detach a hostname route
+    Detach(DomainsRouteIdArgs),
+    /// Nudge a route after publishing its CNAME, or recover a route in error
+    Refresh(DomainsRouteIdArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct DomainsCreateArgs {
+    /// Domain to verify ownership of (e.g. example.com)
+    pub domain: String,
+}
+
+#[derive(Debug, Args)]
+pub struct DomainsIdArgs {
+    /// Verification ID
+    pub verification_id: String,
+}
+
+#[derive(Debug, Args)]
+pub struct DomainsRouteIdArgs {
+    /// Route ID
+    pub route_id: String,
+}
+
+#[derive(Debug, Args)]
+pub struct DomainsAttachArgs {
+    /// Hostname to attach — the verified domain or any name beneath it
+    pub hostname: String,
+    /// Runtime ID of the web service target (requires --port)
+    #[arg(long)]
+    pub runtime_id: Option<String>,
+    /// Port the web service listens on (1-65535)
+    #[arg(long)]
+    pub port: Option<u32>,
+    /// Agent endpoint ID to target
+    #[arg(long)]
+    pub agent_id: Option<String>,
+    /// Project ID for scoping (must belong to your account)
+    #[arg(long)]
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct DomainsRepointArgs {
+    /// Route ID
+    pub route_id: String,
+    /// Runtime ID of the new web service target (requires --port)
+    #[arg(long)]
+    pub runtime_id: Option<String>,
+    /// Port the web service listens on (1-65535)
+    #[arg(long)]
+    pub port: Option<u32>,
+    /// Agent endpoint ID to target
+    #[arg(long)]
+    pub agent_id: Option<String>,
+    /// Project ID for scoping (must belong to your account)
     #[arg(long)]
     pub project_id: Option<String>,
 }

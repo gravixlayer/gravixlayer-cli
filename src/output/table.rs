@@ -1125,3 +1125,140 @@ pub fn mount_detail_table(m: &RuntimeMount) -> Table {
     }
     t
 }
+
+// ---------------------------------------------------------------------------
+// Custom domains
+// ---------------------------------------------------------------------------
+
+pub fn domain_verification_table(domains: &[DomainVerification]) -> Table {
+    let mut t = base_table(&["ID", "DOMAIN", "STATE", "VERIFIED", "CREATED"]);
+    for d in domains {
+        t.add_row(vec![
+            Cell::new(&d.id),
+            Cell::new(&d.domain),
+            status_cell(&d.state),
+            Cell::new(format_relative(d.verified_at.as_deref())),
+            Cell::new(format_relative(d.created_at.as_deref())),
+        ]);
+    }
+    t
+}
+
+pub fn domain_verification_detail_table(d: &DomainVerification) -> Table {
+    let mut t = detail_table(&["FIELD", "VALUE"]);
+    t.add_row(vec![Cell::new("id"), Cell::new(&d.id)]);
+    t.add_row(vec![Cell::new("domain"), Cell::new(&d.domain)]);
+    t.add_row(vec![Cell::new("state"), status_cell(&d.state)]);
+    if let Some(v) = &d.verification {
+        t.add_row(vec![
+            Cell::new("dns record type"),
+            Cell::new(&v.record_type),
+        ]);
+        t.add_row(vec![Cell::new("dns record name"), Cell::new(&v.name)]);
+        t.add_row(vec![Cell::new("dns record value"), Cell::new(&v.value)]);
+    }
+    t.add_row(vec![
+        Cell::new("verified"),
+        Cell::new(format_relative(d.verified_at.as_deref())),
+    ]);
+    t.add_row(vec![
+        Cell::new("last checked"),
+        Cell::new(format_relative(d.last_checked_at.as_deref())),
+    ]);
+    t.add_row(vec![
+        Cell::new("last seen"),
+        Cell::new(format_relative(d.last_seen_at.as_deref())),
+    ]);
+    t.add_row(vec![
+        Cell::new("created"),
+        Cell::new(format_relative(d.created_at.as_deref())),
+    ]);
+    t
+}
+
+pub fn domain_verify_result_table(r: &DomainVerifyResult) -> Table {
+    let mut t = detail_table(&["FIELD", "VALUE"]);
+    t.add_row(vec![Cell::new("id"), Cell::new(&r.verification.id)]);
+    t.add_row(vec![Cell::new("domain"), Cell::new(&r.verification.domain)]);
+    t.add_row(vec![Cell::new("state"), status_cell(&r.verification.state)]);
+    t.add_row(vec![
+        Cell::new("completed"),
+        Cell::new(if r.completed { "yes" } else { "no" }),
+    ]);
+    if !r.completed {
+        if let Some(check_error) = r.check_error {
+            let guidance = if check_error {
+                "the authoritative check itself could not complete — retry"
+            } else {
+                "the check completed and the token is absent — fix the DNS record"
+            };
+            t.add_row(vec![Cell::new("diagnosis"), Cell::new(guidance)]);
+        }
+        if !r.records_seen.is_empty() {
+            t.add_row(vec![
+                Cell::new("records seen"),
+                Cell::new(r.records_seen.join("\n")),
+            ]);
+        }
+    }
+    if let Some(v) = &r.verification.verification {
+        t.add_row(vec![Cell::new("expected record"), Cell::new(&v.name)]);
+        t.add_row(vec![Cell::new("expected value"), Cell::new(&v.value)]);
+    }
+    t
+}
+
+fn route_target_cell(route: &DomainRoute) -> String {
+    match &route.target {
+        Some(t) => {
+            if let (Some(rt), Some(port)) = (&t.runtime_id, t.port) {
+                format!("{rt}:{port}")
+            } else if let Some(agent) = &t.agent_id {
+                agent.clone()
+            } else {
+                "unbound".to_string()
+            }
+        }
+        None => "unbound".to_string(),
+    }
+}
+
+pub fn domain_route_table(routes: &[DomainRoute]) -> Table {
+    let mut t = base_table(&["ID", "HOSTNAME", "STATE", "TARGET", "REGION", "CREATED"]);
+    for r in routes {
+        t.add_row(vec![
+            Cell::new(&r.id),
+            Cell::new(&r.hostname),
+            status_cell(&r.state),
+            Cell::new(route_target_cell(r)),
+            Cell::new(&r.region),
+            Cell::new(format_relative(r.created_at.as_deref())),
+        ]);
+    }
+    t
+}
+
+pub fn domain_route_detail_table(r: &DomainRoute) -> Table {
+    let mut t = detail_table(&["FIELD", "VALUE"]);
+    t.add_row(vec![Cell::new("id"), Cell::new(&r.id)]);
+    t.add_row(vec![Cell::new("hostname"), Cell::new(&r.hostname)]);
+    t.add_row(vec![Cell::new("state"), status_cell(&r.state)]);
+    t.add_row(vec![Cell::new("target"), Cell::new(route_target_cell(r))]);
+    t.add_row(vec![Cell::new("region"), Cell::new(&r.region)]);
+    if let Some(dns) = &r.dns {
+        t.add_row(vec![
+            Cell::new("dns record type"),
+            Cell::new(&dns.record_type),
+        ]);
+        t.add_row(vec![Cell::new("dns record name"), Cell::new(&dns.name)]);
+        t.add_row(vec![Cell::new("dns record value"), Cell::new(&dns.value)]);
+    }
+    if let Some(err) = &r.last_error {
+        t.add_row(vec![Cell::new("last error"), Cell::new(err)]);
+    }
+    t.add_row(vec![
+        Cell::new("created"),
+        Cell::new(format_relative(r.created_at.as_deref())),
+    ]);
+    t
+}

@@ -12,6 +12,16 @@ resolve the latest **stable** release.
 ## [Unreleased]
 
 ### Added
+- `domains` command family — the full custom-domains surface:
+  `create` / `list` / `get` / `verify` / `delete` manage ownership
+  challenges, printing the exact TXT record to publish with the next-step
+  command; `attach` / `routes` / `route` / `repoint` / `detach` / `refresh`
+  manage hostname routes, printing the CNAME instructions on attach.
+  `verify` prints the diagnosis on an incomplete check — the
+  retry-vs-fix-DNS distinction the API's `check_error` carries — and exits
+  non-zero so scripting callers can branch on completion. Attach and
+  re-point enforce exactly-one-target client-side (`--runtime-id` with
+  `--port`, or `--agent-id`) before any HTTP call.
 - `runtime browser` extraction/enterprise surface: `bidi-endpoint` /
   `bidi-endpoint-stop` manage the WebDriver-BiDi attach endpoint;
   `wait-control` blocks until a human handoff completes; `captcha-solve`

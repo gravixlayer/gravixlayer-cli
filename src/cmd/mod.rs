@@ -6,6 +6,7 @@ pub mod auth;
 pub mod billing;
 pub mod config;
 pub mod doctor;
+pub mod domains;
 pub mod network_policy;
 pub mod package;
 pub mod provider;
