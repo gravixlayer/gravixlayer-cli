@@ -563,6 +563,18 @@ pub struct RuntimeBrowserOpenArgs {
     /// Explicit captcha solver endpoint (overrides the vendor preset)
     #[arg(long)]
     pub captcha_solver_endpoint: Option<String>,
+    /// Install the automation-surface hygiene init script on every document
+    #[arg(long)]
+    pub stealth: bool,
+    /// Comma-separated main-frame navigation allowlist — empty is unrestricted
+    #[arg(long)]
+    pub allowed_domains: Option<String>,
+    /// Accept invalid certificates — test environments only, never production
+    #[arg(long)]
+    pub ignore_cert_errors: bool,
+    /// Operator label key=value (repeatable)
+    #[arg(long = "metadata", value_name = "KEY=VALUE")]
+    pub metadata: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -784,6 +796,18 @@ pub struct RuntimeBrowserDownloadsArgs {
     /// Wait bound (ms) — 0 uses the server default
     #[arg(long)]
     pub timeout_ms: Option<u64>,
+    /// Substring match on filename/url — empty lists all
+    #[arg(long)]
+    pub filter: Option<String>,
+    /// in_progress | completed | canceled — empty lists all
+    #[arg(long)]
+    pub state: Option<String>,
+    /// Page size — 0 lists all
+    #[arg(long)]
+    pub limit: Option<u64>,
+    /// Pagination offset
+    #[arg(long)]
+    pub offset: Option<u64>,
 }
 
 #[derive(Debug, Args)]

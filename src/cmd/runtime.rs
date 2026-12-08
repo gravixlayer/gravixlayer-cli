@@ -2238,6 +2238,27 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
                 captcha_solver_key: a.captcha_solver_key.clone(),
                 captcha_solver_vendor: a.captcha_solver_vendor.clone(),
                 captcha_solver_endpoint: a.captcha_solver_endpoint.clone(),
+                stealth: a.stealth,
+                allowed_domains: a.allowed_domains.clone(),
+                ignore_cert_errors: a.ignore_cert_errors,
+                metadata: {
+                    let mut map = std::collections::BTreeMap::new();
+                    for pair in &a.metadata {
+                        let (k, v) = pair.split_once('=').with_context(|| {
+                            format!("--metadata must be key=value, got {pair:?}")
+                        })?;
+                        anyhow::ensure!(
+                            !k.is_empty(),
+                            "--metadata key must be nonempty, got {pair:?}"
+                        );
+                        map.insert(k.to_string(), v.to_string());
+                    }
+                    if map.is_empty() {
+                        None
+                    } else {
+                        Some(map)
+                    }
+                },
                 fingerprint: match a.fingerprint_json.as_deref() {
                     Some(raw) => {
                         let v: serde_json::Value =
@@ -2528,8 +2549,14 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
                 .downloads(
                     &a.id,
                     &a.browser,
-                    a.wait_name.as_deref().unwrap_or(""),
-                    a.timeout_ms.unwrap_or(0),
+                    &crate::api::runtime_browser::BrowserDownloadsOptions {
+                        wait_name: a.wait_name.clone().unwrap_or_default(),
+                        timeout_ms: a.timeout_ms.unwrap_or(0),
+                        filter: a.filter.clone().unwrap_or_default(),
+                        state: a.state.clone().unwrap_or_default(),
+                        limit: a.limit.unwrap_or(0),
+                        offset: a.offset.unwrap_or(0),
+                    },
                 )
                 .await?;
             output::print_or_json(ctx.output, &r, || {

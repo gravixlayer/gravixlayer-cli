@@ -17,12 +17,14 @@ use tracing::debug;
 use super::error::ApiError;
 
 const MAX_RETRIES: u32 = 3;
-const MAX_DELAY_SECS: f64 = 32.0;
+const MAX_DELAY_SECS: f64 = 60.0;
 
 /// Compute the delay for retry attempt `attempt` (0-based).
 ///
-/// If the server provided a `Retry-After` hint it is honoured as-is.
-/// Otherwise: `delay = (1 << attempt) + uniform_jitter_in_[0,1)`.
+/// If the server provided a `Retry-After` hint it is honoured up to the
+/// clamp — 60 s, matching the other SDKs so a server capacity signal means
+/// the same wait cross-client. Otherwise:
+/// `delay = (1 << attempt) + uniform_jitter_in_[0,1)`.
 pub fn next_retry_delay(attempt: u32, retry_after: Option<f64>) -> Duration {
     if let Some(ra) = retry_after {
         return Duration::from_secs_f64(ra.max(0.0).min(MAX_DELAY_SECS));

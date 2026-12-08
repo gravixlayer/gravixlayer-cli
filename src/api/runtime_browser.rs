@@ -1,4 +1,14 @@
 //! Runtime browser + display — computer-use planes.
+//!
+//! Design note — the `POST .../browser/{bid}/mcp` endpoint is deliberately
+//! not exposed here. That route is a protocol adaptation of the browser tool
+//! surface for MCP-native clients (agent runtimes speaking JSON-RPC), not a
+//! capability: every one of its tools maps 1:1 onto operations this surface
+//! already exposes in first-class form. Calling through it would give users
+//! strictly less — untyped JSON-RPC envelopes instead of typed methods.
+//! Surfaces model capabilities, not protocol bindings. A raw passthrough
+//! for users building MCP gateways is a documented deferred decision, not
+//! an oversight.
 
 use std::path::Path;
 
@@ -33,6 +43,24 @@ pub struct BrowserOpenOptions {
     pub captcha_solver_vendor: Option<String>,
     pub captcha_solver_endpoint: Option<String>,
     pub fingerprint: Option<serde_json::Value>,
+    pub stealth: bool,
+    pub allowed_domains: Option<String>,
+    pub ignore_cert_errors: bool,
+    pub metadata: Option<std::collections::BTreeMap<String, String>>,
+}
+
+/// Downloads-list tuning — `wait_name` blocks until that file lands
+/// (`timeout_ms` bounds the wait), `filter` substring-matches filename/url,
+/// `state` selects in_progress|completed|canceled (empty = all),
+/// `limit`/`offset` paginate (limit 0 = all).
+#[derive(Debug, Default, Clone)]
+pub struct BrowserDownloadsOptions {
+    pub wait_name: String,
+    pub timeout_ms: u64,
+    pub filter: String,
+    pub state: String,
+    pub limit: u64,
+    pub offset: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -516,6 +544,18 @@ impl<'a> RuntimeBrowserApi<'a> {
                 if let Some(fp) = &options.fingerprint {
                     body["fingerprint"] = fp.clone();
                 }
+                if options.stealth {
+                    body["stealth"] = true.into();
+                }
+                if let Some(domains) = &options.allowed_domains {
+                    body["allowed_domains"] = domains.clone().into();
+                }
+                if options.ignore_cert_errors {
+                    body["ignore_cert_errors"] = true.into();
+                }
+                if let Some(metadata) = &options.metadata {
+                    body["metadata"] = serde_json::to_value(metadata).unwrap_or_else(|_| json!({}));
+                }
                 if let Some(key) = &options.captcha_solver_key {
                     let mut solver = json!({"key_secret_ref": key});
                     if let Some(vendor) = &options.captcha_solver_vendor {
@@ -713,15 +753,26 @@ impl<'a> RuntimeBrowserApi<'a> {
         &self,
         runtime_id: &str,
         browser_id: &str,
-        wait_name: &str,
-        timeout_ms: u64,
+        list: &BrowserDownloadsOptions,
     ) -> Result<DownloadsResponse, ApiError> {
         self.client
             .execute("runtime.browser.downloads", || {
                 let mut body = json!({});
-                if !wait_name.is_empty() {
-                    body["wait_name"] = wait_name.into();
-                    body["timeout_ms"] = timeout_ms.into();
+                if !list.wait_name.is_empty() {
+                    body["wait_name"] = list.wait_name.clone().into();
+                    body["timeout_ms"] = list.timeout_ms.into();
+                }
+                if !list.filter.is_empty() {
+                    body["filter"] = list.filter.clone().into();
+                }
+                if !list.state.is_empty() {
+                    body["state"] = list.state.clone().into();
+                }
+                if list.limit != 0 {
+                    body["limit"] = list.limit.into();
+                }
+                if list.offset != 0 {
+                    body["offset"] = list.offset.into();
                 }
                 self.client
                     .post(self.url(runtime_id, &format!("/{}/downloads", seg(browser_id))))
@@ -2040,7 +2091,7 @@ mod tests {
     use secrecy::SecretString;
     use serde_json::json;
 
-    use super::{ApiClient, BrowserOpenOptions};
+    use super::{ApiClient, BrowserDownloadsOptions, BrowserOpenOptions};
 
     const RT: &str = "11111111-2222-3333-4444-555555555555";
 
@@ -2567,12 +2618,20 @@ mod tests {
             .await;
         let api = client(&server);
         api.runtime_browser()
-            .downloads(RT, "b1", "", 0)
+            .downloads(RT, "b1", &BrowserDownloadsOptions::default())
             .await
             .unwrap();
         let r = api
             .runtime_browser()
-            .downloads(RT, "b1", "report", 60_000)
+            .downloads(
+                RT,
+                "b1",
+                &BrowserDownloadsOptions {
+                    wait_name: "report".to_string(),
+                    timeout_ms: 60_000,
+                    ..Default::default()
+                },
+            )
             .await
             .unwrap();
         listed.assert_async().await;
@@ -3170,6 +3229,182 @@ mod tests {
         client(&server)
             .runtime_browser()
             .extension_unload(RT, "b1", "x1")
+            .await
+            .unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn open_sends_hardening_fields_when_set() {
+        let server = MockServer::start_async().await;
+        let m = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(path("browser/open"))
+                    .json_body(json!({
+                        "engine": "chromium",
+                        "headless": false,
+                        "stealth": true,
+                        "allowed_domains": "example.com,cdn.example.com",
+                        "ignore_cert_errors": true,
+                        "metadata": {"team": "qa"},
+                    }));
+                then.status(200).json_body(json!({"browser_id": "b1"}));
+            })
+            .await;
+        let mut metadata = std::collections::BTreeMap::new();
+        metadata.insert("team".to_string(), "qa".to_string());
+        client(&server)
+            .runtime_browser()
+            .open(
+                RT,
+                &BrowserOpenOptions {
+                    stealth: true,
+                    allowed_domains: Some("example.com,cdn.example.com".to_string()),
+                    ignore_cert_errors: true,
+                    metadata: Some(metadata),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn open_omits_absent_hardening_fields() {
+        // Absent stays absent — the server's defaults apply, never a
+        // client-invented false.
+        let server = MockServer::start_async().await;
+        let m = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(path("browser/open"))
+                    .json_body(json!({"engine": "chromium", "headless": false}));
+                then.status(200).json_body(json!({"browser_id": "b1"}));
+            })
+            .await;
+        client(&server)
+            .runtime_browser()
+            .open(RT, &BrowserOpenOptions::default())
+            .await
+            .unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn downloads_send_filter_state_limit_offset() {
+        let server = MockServer::start_async().await;
+        let m = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(path("browser/b1/downloads"))
+                    .json_body(json!({
+                        "filter": "report",
+                        "state": "completed",
+                        "limit": 10,
+                        "offset": 20,
+                    }));
+                then.status(200).json_body(json!({"downloads": []}));
+            })
+            .await;
+        client(&server)
+            .runtime_browser()
+            .downloads(
+                RT,
+                "b1",
+                &BrowserDownloadsOptions {
+                    filter: "report".to_string(),
+                    state: "completed".to_string(),
+                    limit: 10,
+                    offset: 20,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn action_cancel_posts_command_id_and_grace() {
+        let server = MockServer::start_async().await;
+        let m = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(path("browser/b1/action_cancel"))
+                    .json_body(json!({"command_id": "op-9", "grace_ms": 1500}));
+                then.status(200)
+                    .json_body(json!({"ok": true, "canceled": true}));
+            })
+            .await;
+        client(&server)
+            .runtime_browser()
+            .action_cancel(RT, "b1", json!({"command_id": "op-9", "grace_ms": 1500}))
+            .await
+            .unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn fetch_posts_the_url() {
+        let server = MockServer::start_async().await;
+        let m = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(path("browser/b1/fetch"))
+                    .json_body(json!({"url": "https://example.com/api"}));
+                then.status(200)
+                    .json_body(json!({"status": 200, "body": "OK"}));
+            })
+            .await;
+        client(&server)
+            .runtime_browser()
+            .fetch(RT, "b1", json!({"url": "https://example.com/api"}))
+            .await
+            .unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn pause_rules_roundtrip_verbatim() {
+        let server = MockServer::start_async().await;
+        let m = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(path("browser/b1/pause_rules"))
+                    .json_body(json!({"rules": [{"kind": "url", "pattern": "checkout"}]}));
+                then.status(200).json_body(json!({"ok": true}));
+            })
+            .await;
+        client(&server)
+            .runtime_browser()
+            .pause_rules(
+                RT,
+                "b1",
+                json!({"rules": [{"kind": "url", "pattern": "checkout"}]}),
+            )
+            .await
+            .unwrap();
+        m.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn download_get_threads_want_checksum() {
+        let server = MockServer::start_async().await;
+        let m = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET)
+                    .path(path("browser/b1/downloads/d1"))
+                    .query_param("want_checksum", "true");
+                then.status(200).json_body(json!({
+                    "entry": {"download_id": "d1"}, "data": "", "sha256": "abc",
+                }));
+            })
+            .await;
+        client(&server)
+            .runtime_browser()
+            .download_get(RT, "b1", "d1", false, true)
             .await
             .unwrap();
         m.assert_async().await;

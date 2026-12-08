@@ -11,6 +11,14 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+### Added
+- `runtime browser open` completeness: `--stealth` (automation-surface hygiene init script on every document), `--allowed-domains` (comma-separated main-frame navigation allowlist), `--ignore-cert-errors` (test environments only), and repeatable `--metadata KEY=VALUE` operator labels.
+- `runtime browser downloads` accepts the server's listing controls: `--filter` (substring match on filename/url), `--state` (`in_progress`|`completed`|`canceled`), and `--limit`/`--offset` pagination.
+- Wave-2 browser surfaces now carry wire-shape test coverage: open hardening fields, downloads filters, checksum threading, and the async-execution control plane.
+
+### Fixed
+- The Retry-After clamp is now 60 s, matching the other SDKs — a server capacity signal means the same wait cross-client. The clamp only binds when the server explicitly requests a long delay; exponential backoff is unaffected (three retries never exceed ~5 s regardless).
+
 ## [0.1.27] - 2026-12-07
 
 ### Added
