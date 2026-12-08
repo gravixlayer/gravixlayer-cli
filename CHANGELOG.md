@@ -11,6 +11,8 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-08
+
 - `runtime service web-url --expires-in` now defaults to `0` — the service never expires unless a positive TTL is passed. Values are exact seconds, uncapped; `0` means no expiry.
 
 ### Added
