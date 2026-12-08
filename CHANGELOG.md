@@ -11,6 +11,8 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-07
+
 ### Added
 - `runtime browser open` completeness: `--stealth` (automation-surface hygiene init script on every document), `--allowed-domains` (comma-separated main-frame navigation allowlist), `--ignore-cert-errors` (test environments only), and repeatable `--metadata KEY=VALUE` operator labels.
 - `runtime browser downloads` accepts the server's listing controls: `--filter` (substring match on filename/url), `--state` (`in_progress`|`completed`|`canceled`), and `--limit`/`--offset` pagination.
