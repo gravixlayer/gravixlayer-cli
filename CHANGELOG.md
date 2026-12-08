@@ -11,6 +11,9 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+### Added
+- `runtime browser recording-start --format mp4|hls` — the packaging selector with parse-time validation; absent preserves the exact prior request shape.
+
 ## [0.1.28] - 2026-12-07
 
 ### Added

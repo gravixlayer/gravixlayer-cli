@@ -1340,6 +1340,11 @@ pub struct RuntimeBrowserRecordingStartArgs {
     /// JPEG quality 1-100 (0 = guest default)
     #[arg(long)]
     pub quality: Option<u32>,
+    /// Packaging format — mp4 (default, single-file archival) | hls
+    /// (keyframe-aligned segment package for streaming playback); fixed for
+    /// the recording's life
+    #[arg(long, value_parser = ["mp4", "hls"])]
+    pub format: Option<String>,
 }
 
 #[derive(Debug, Args)]

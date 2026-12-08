@@ -3321,6 +3321,9 @@ async fn browser(ctx: &AppContext, cmd: RuntimeBrowserCommand) -> anyhow::Result
             if let Some(q) = a.quality {
                 body["quality"] = serde_json::json!(q);
             }
+            if let Some(f) = &a.format {
+                body["format"] = serde_json::json!(f);
+            }
             let r = ctx
                 .api
                 .runtime_browser()

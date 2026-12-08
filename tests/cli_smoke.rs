@@ -59,3 +59,32 @@ fn completions_bash_emits_script() {
         .success()
         .stdout(predicate::str::contains("gravixlayer"));
 }
+
+#[test]
+fn browser_recording_start_help_lists_format() {
+    gravixlayer()
+        .args(["runtime", "browser", "recording-start", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--format"));
+}
+
+#[test]
+fn browser_recording_start_rejects_unknown_format() {
+    // clap's value parser rejects before any network or auth lookup —
+    // an invalid format is a usage error, never a wire request.
+    gravixlayer()
+        .args([
+            "runtime",
+            "browser",
+            "recording-start",
+            "11111111-1111-1111-1111-111111111111",
+            "--tab",
+            "t1",
+            "--format",
+            "webm",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("invalid value"));
+}
