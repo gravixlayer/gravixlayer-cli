@@ -2032,8 +2032,8 @@ pub struct RuntimeServiceWebUrlArgs {
     pub id: String,
     /// Guest HTTP port to expose
     pub port: u16,
-    /// TTL in seconds (default 3600, max 86400)
-    #[arg(long, default_value_t = 3600)]
+    /// TTL in seconds — 0 means the service never expires (default)
+    #[arg(long, default_value_t = 0)]
     pub expires_in: u64,
     /// Allow unauthenticated public access (default: private + token)
     #[arg(long, default_value_t = false)]

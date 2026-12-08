@@ -11,6 +11,8 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+- `runtime service web-url --expires-in` now defaults to `0` — the service never expires unless a positive TTL is passed. Values are exact seconds, uncapped; `0` means no expiry.
+
 ### Added
 - `runtime browser recording-start --format mp4|hls` — the packaging selector with parse-time validation; absent preserves the exact prior request shape.
 
