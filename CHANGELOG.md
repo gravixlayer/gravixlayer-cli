@@ -11,6 +11,8 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-12
+
 - Recording and archive downloads (`record-download`, `archive-download`) stream to disk in constant memory instead of buffering whole — artifacts run to multiple gigabytes at the encoder's bitrate ceiling over the duration cap, and a failed download no longer leaves a partial file masquerading as complete.
 - `runtime browser action --secret-ref` now conflicts with `--value` at parse time — the secret-or-literal contract is enforced before dispatch instead of silently preferring one over the other, matching the desktop keyboard and auth surfaces.
 - `runtime desktop act --a11y` fuses the accessibility-tree digest into the act round trip; the response prints the tree summary alongside the screenshot.
