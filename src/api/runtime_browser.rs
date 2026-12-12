@@ -377,6 +377,10 @@ pub struct ActResponse {
     pub rev: u64,
     #[serde(default)]
     pub screenshot: Option<ImageResponse>,
+    /// Present when the request carried `a11y` options — the tree digest
+    /// fused into the same round trip as the pixels.
+    #[serde(default)]
+    pub a11y: Option<Value>,
 }
 
 /// A top-level window from `GET .../display/windows`.
@@ -1581,6 +1585,40 @@ pub struct RuntimeDesktopApi<'a> {
     client: &'a ApiClient,
 }
 
+/// Stream a response body to disk in constant memory — recording
+/// artifacts run to multiple gigabytes at the bitrate ceiling over the
+/// duration cap, so buffering whole would let one download OOM the
+/// client. A failed stream removes the partial file: an incomplete
+/// artifact must never masquerade as a finished download.
+async fn stream_body_to_file(resp: reqwest::Response, local_path: &Path) -> anyhow::Result<()> {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    if let Some(parent) = local_path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let mut file = tokio::fs::File::create(local_path)
+        .await
+        .with_context(|| format!("create {}", local_path.display()))?;
+    let mut stream = resp.bytes_stream();
+    let result = async {
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.context("read artifact stream")?;
+            file.write_all(&chunk)
+                .await
+                .with_context(|| format!("write {}", local_path.display()))?;
+        }
+        file.flush()
+            .await
+            .with_context(|| format!("flush {}", local_path.display()))
+    }
+    .await;
+    if result.is_err() {
+        drop(file);
+        let _ = tokio::fs::remove_file(local_path).await;
+    }
+    result
+}
+
 impl<'a> RuntimeDesktopApi<'a> {
     pub fn new(client: &'a ApiClient) -> Self {
         Self { client }
@@ -2000,6 +2038,56 @@ impl<'a> RuntimeDesktopApi<'a> {
 
     /// `GET .../display/recordings/{rec}/{artifact}` — streams the artifact
     /// (`video` | `trajectory`) to `local_path`, creating parent dirs.
+    /// `POST .../display/recordings/{rec}/archive` — copy the recording's
+    /// artifacts into durable platform storage: audit evidence that survives
+    /// the runtime.
+    pub async fn recording_archive(
+        &self,
+        runtime_id: &str,
+        rec_id: &str,
+    ) -> Result<Value, ApiError> {
+        self.client
+            .execute("runtime.display.recording.archive", || {
+                self.client
+                    .post(self.url(runtime_id, &format!("/recordings/{}/archive", seg(rec_id))))
+                    .json(&json!({}))
+            })
+            .await
+    }
+
+    /// `GET /v1/agents/recordings` — the account's archive inventory.
+    /// Tenant-scoped, not runtime-scoped: archives outlive their runtimes.
+    pub async fn recording_archives(&self) -> Result<Value, ApiError> {
+        self.client
+            .execute("runtime.recordings.list", || {
+                self.client.get(self.client.agents_url("recordings"))
+            })
+            .await
+    }
+
+    /// `GET /v1/agents/recordings/{archive}/{artifact}` — download one
+    /// archived artifact (`video` or `trajectory`); works after the runtime
+    /// is destroyed.
+    pub async fn archive_download(
+        &self,
+        archive_id: &str,
+        artifact: &str,
+        local_path: &Path,
+    ) -> anyhow::Result<()> {
+        let url = self
+            .client
+            .agents_url(&format!("recordings/{}/{artifact}", seg(archive_id)));
+        let resp = self
+            .client
+            .http_client()
+            .get(url)
+            .bearer_auth(self.client.api_key_str())
+            .send()
+            .await
+            .context("archive artifact download request")?;
+        stream_body_to_file(ApiClient::check_status(resp).await?, local_path).await
+    }
+
     pub async fn recording_download(
         &self,
         runtime_id: &str,
@@ -2019,18 +2107,7 @@ impl<'a> RuntimeDesktopApi<'a> {
             .send()
             .await
             .context("recording artifact download request")?;
-        let bytes = ApiClient::check_status(resp)
-            .await?
-            .bytes()
-            .await
-            .context("read recording artifact body")?;
-        if let Some(parent) = local_path.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-        tokio::fs::write(local_path, &bytes)
-            .await
-            .with_context(|| format!("write {}", local_path.display()))?;
-        Ok(())
+        stream_body_to_file(ApiClient::check_status(resp).await?, local_path).await
     }
 
     /// `GET .../desktop/status` — declared components and live states.
@@ -3408,5 +3485,117 @@ mod tests {
             .await
             .unwrap();
         m.assert_async().await;
+    }
+
+    // ── streaming artifact downloads ────────────────────────────────────
+    //
+    // The download paths move multi-gigabyte artifacts; the tests pin the
+    // properties that make that safe: exact bytes across a chunked body,
+    // parent-directory creation, error statuses leaving no file behind,
+    // and a mid-stream truncation deleting the partial — an incomplete
+    // artifact must never masquerade as a finished download.
+
+    fn tempdir() -> tempfile::TempDir {
+        tempfile::tempdir().expect("tempdir")
+    }
+
+    #[tokio::test]
+    async fn recording_download_writes_exact_bytes_across_a_large_body() {
+        // 3 MiB+ of patterned bytes — large enough that the body arrives in
+        // many transport chunks, exercising the write loop end to end.
+        let server = MockServer::start_async().await;
+        let body: Vec<u8> = (0..(3 * 1024 * 1024 + 7))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET)
+                    .path(path("display/recordings/r1/video"));
+                then.status(200).body(&body);
+            })
+            .await;
+        let dir = tempdir();
+        let out = dir.path().join("video.mp4");
+        client(&server)
+            .runtime_desktop()
+            .recording_download(RT, "r1", "video", &out)
+            .await
+            .unwrap();
+        assert_eq!(tokio::fs::read(&out).await.unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn archive_download_creates_missing_parent_directories() {
+        let server = MockServer::start_async().await;
+        let m = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET)
+                    .path("/v1/agents/recordings/arch-9/trajectory");
+                then.status(200).body("{}\n");
+            })
+            .await;
+        let dir = tempdir();
+        let out = dir.path().join("deep/nested/dir/traj.jsonl");
+        client(&server)
+            .runtime_desktop()
+            .archive_download("arch-9", "trajectory", &out)
+            .await
+            .unwrap();
+        m.assert_async().await;
+        assert_eq!(tokio::fs::read_to_string(&out).await.unwrap(), "{}\n");
+    }
+
+    #[tokio::test]
+    async fn download_error_status_leaves_no_file() {
+        let server = MockServer::start_async().await;
+        server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET)
+                    .path("/v1/agents/recordings/gone/video");
+                then.status(404)
+                    .json_body(json!({"error": "archive not found"}));
+            })
+            .await;
+        let dir = tempdir();
+        let out = dir.path().join("video.mp4");
+        let r = client(&server)
+            .runtime_desktop()
+            .archive_download("gone", "video", &out)
+            .await;
+        assert!(r.is_err());
+        assert!(!out.exists());
+    }
+
+    #[tokio::test]
+    async fn truncated_stream_removes_the_partial_file() {
+        // A raw TCP server that promises 1 MiB, delivers a fraction, then
+        // closes: the honest truncated-download shape. The client must
+        // error and remove the partial — never leave it behind.
+        use tokio::io::AsyncWriteExt as _;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let serve = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut sock, &mut buf).await;
+            let promised = 1024 * 1024usize;
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-length: {promised}\r\nconnection: close\r\n\r\n"
+            );
+            sock.write_all(head.as_bytes()).await.unwrap();
+            sock.write_all(&vec![7u8; 4096]).await.unwrap();
+            // close with the body short — drop the socket
+        });
+        let key = secrecy::SecretString::from("test-key");
+        let api = ApiClient::new(key, Some(format!("http://127.0.0.1:{port}"))).unwrap();
+        let dir = tempdir();
+        let out = dir.path().join("video.mp4");
+        let r = api
+            .runtime_desktop()
+            .recording_download(RT, "r1", "video", &out)
+            .await;
+        serve.await.unwrap();
+        assert!(r.is_err(), "a short body must error, not complete");
+        assert!(!out.exists(), "the partial file must be removed");
     }
 }

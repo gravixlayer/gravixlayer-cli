@@ -3681,7 +3681,11 @@ async fn desktop(ctx: &AppContext, cmd: RuntimeDesktopCommand) -> anyhow::Result
             let mods = split_csv(a.modifiers.as_deref());
             let (path, body) = match a.verb.as_str() {
                 "type" => {
-                    let mut b = serde_json::json!({"text": a.value.as_deref().unwrap_or(""), "delay_ms": a.delay_ms.unwrap_or(0)});
+                    let mut b = if let Some(sr) = a.secret_ref.as_deref() {
+                        serde_json::json!({"secret_ref": sr, "delay_ms": a.delay_ms.unwrap_or(0)})
+                    } else {
+                        serde_json::json!({"text": a.value.as_deref().unwrap_or(""), "delay_ms": a.delay_ms.unwrap_or(0)})
+                    };
                     if let Some(m) = a.mode.as_deref() {
                         b["mode"] = m.into();
                     }
@@ -3782,9 +3786,20 @@ async fn desktop(ctx: &AppContext, cmd: RuntimeDesktopCommand) -> anyhow::Result
                 body["observe"] =
                     serde_json::from_str(o).context("observe must be a JSON object")?;
             }
+            if let Some(o) = a.a11y.as_deref() {
+                body["a11y"] = serde_json::from_str(o).context("a11y must be a JSON object")?;
+            }
             let r = ctx.api.runtime_desktop().act(&a.id, body).await?;
             output::print_or_json(ctx.output, &r, || {
                 println!("settled: {} (rev {})", r.settled, r.rev);
+                if let Some(t) = &r.a11y {
+                    let n = t
+                        .get("elements")
+                        .and_then(|e| e.as_array())
+                        .map(|a| a.len())
+                        .unwrap_or(0);
+                    println!("a11y: {} elements", n);
+                }
                 if let Some(s) = &r.screenshot {
                     if s.unchanged {
                         println!("screenshot: unchanged (rev {})", s.rev);
@@ -4126,6 +4141,38 @@ async fn desktop(ctx: &AppContext, cmd: RuntimeDesktopCommand) -> anyhow::Result
             output::success(
                 ctx.output,
                 format!("Downloaded {} → {}", a.artifact, a.local.display()),
+            );
+        }
+        RuntimeDesktopCommand::RecordArchive(a) => {
+            super::validate_resource_id(&a.id, "runtime")?;
+            let r = ctx
+                .api
+                .runtime_desktop()
+                .recording_archive(&a.id, &a.rec_id)
+                .await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeDesktopCommand::Archives(_) => {
+            let r = ctx.api.runtime_desktop().recording_archives().await?;
+            output::print_or_json(ctx.output, &r, || {
+                println!("{r:#}");
+            });
+        }
+        RuntimeDesktopCommand::ArchiveDownload(a) => {
+            anyhow::ensure!(
+                matches!(a.artifact.as_str(), "video" | "trajectory"),
+                "artifact must be video|trajectory, got {:?}",
+                a.artifact
+            );
+            ctx.api
+                .runtime_desktop()
+                .archive_download(&a.archive_id, &a.artifact, &a.local)
+                .await?;
+            output::success(
+                ctx.output,
+                format!("Downloaded archive {} → {}", a.artifact, a.local.display()),
             );
         }
         RuntimeDesktopCommand::ViewControl(a) => {

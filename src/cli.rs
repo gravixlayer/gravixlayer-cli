@@ -490,6 +490,12 @@ pub enum RuntimeDesktopCommand {
     RecordDelete(RuntimeDesktopRecordingArgs),
     /// Download a recording's video or trajectory artifact
     RecordDownload(RuntimeDesktopRecordDownloadArgs),
+    /// Archive a recording into durable storage — evidence that survives the runtime
+    RecordArchive(RuntimeDesktopRecordingArgs),
+    /// List the account's recording archives (outlive their runtimes)
+    Archives(RuntimeDesktopIdlessArgs),
+    /// Download an archived recording's video or trajectory artifact
+    ArchiveDownload(RuntimeDesktopArchiveDownloadArgs),
     /// Live-view takeover mode (shared|human|agent)
     ViewControl(RuntimeDesktopViewControlArgs),
 }
@@ -725,7 +731,7 @@ pub struct RuntimeBrowserActionArgs {
     #[arg(long)]
     pub value: Option<String>,
     /// Secret name — fills without the value crossing the client
-    #[arg(long)]
+    #[arg(long, conflicts_with = "value")]
     pub secret_ref: Option<String>,
     /// Mouse button for click/dblclick: left (default) | right | middle
     #[arg(long)]
@@ -1100,6 +1106,10 @@ pub struct RuntimeDesktopKeyboardArgs {
     /// Comma-separated held modifiers (ctrl,shift,…)
     #[arg(long)]
     pub modifiers: Option<String>,
+    /// Secret name for `type` — resolves server-side; the value never
+    /// crosses the client
+    #[arg(long, conflicts_with = "value")]
+    pub secret_ref: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -1136,6 +1146,10 @@ pub struct RuntimeDesktopActArgs {
     /// omit for no image
     #[arg(long)]
     pub observe: Option<String>,
+    /// Accessibility-tree options as JSON (scope/app/max_depth/limit/…);
+    /// pass to fuse the semantic tree into the same round trip
+    #[arg(long)]
+    pub a11y: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -1882,6 +1896,19 @@ pub struct RuntimeDesktopRecordingArgs {
     pub id: String,
     /// Recording ID
     pub rec_id: String,
+}
+
+#[derive(Debug, Args)]
+pub struct RuntimeDesktopIdlessArgs {}
+
+#[derive(Debug, Args)]
+pub struct RuntimeDesktopArchiveDownloadArgs {
+    /// Archive ID
+    pub archive_id: String,
+    /// Artifact: video or trajectory
+    pub artifact: String,
+    /// Local output path
+    pub local: std::path::PathBuf,
 }
 
 #[derive(Debug, Args)]

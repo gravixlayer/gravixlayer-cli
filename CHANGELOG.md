@@ -11,6 +11,14 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+- Recording and archive downloads (`record-download`, `archive-download`) stream to disk in constant memory instead of buffering whole — artifacts run to multiple gigabytes at the encoder's bitrate ceiling over the duration cap, and a failed download no longer leaves a partial file masquerading as complete.
+- `runtime browser action --secret-ref` now conflicts with `--value` at parse time — the secret-or-literal contract is enforced before dispatch instead of silently preferring one over the other, matching the desktop keyboard and auth surfaces.
+- `runtime desktop act --a11y` fuses the accessibility-tree digest into the act round trip; the response prints the tree summary alongside the screenshot.
+- `runtime desktop keyboard type --secret-ref` types a server-side-resolved secret — the value never crosses the client.
+- `runtime desktop record-archive`, `archives`, `archive-download` — durable recording archives that outlive their runtimes.
+
+- `runtime desktop act` accepts `--a11y` (JSON tree options) — the semantic digest fuses into the same round trip as the screenshot and prints its element count; type actions document `secret_ref` resolution.
+
 ## [0.1.29] - 2026-12-08
 
 - `runtime service web-url --expires-in` now defaults to `0` — the service never expires unless a positive TTL is passed. Values are exact seconds, uncapped; `0` means no expiry.
