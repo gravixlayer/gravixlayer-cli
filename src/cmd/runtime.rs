@@ -94,10 +94,15 @@ async fn create(ctx: &AppContext, args: RuntimeCreateArgs) -> anyhow::Result<()>
             "--agent-id was removed: agent binding is replaced by the `mcp` attach spec              (see the API changelog for the new create body)"
         );
     }
+    // Placement layering: flag → environment/profile (already composed in
+    // the resolved config) → omitted entirely. Omitting is not a fallback —
+    // it is the contract: the server resolves the platform default, and the
+    // pinning chain (residency, per-account defaults) stays intact, which a
+    // client-supplied value would override.
     let req = CreateRuntimeRequest {
         template,
-        cloud: args.cloud,
-        region: args.region,
+        cloud: args.cloud.or_else(|| ctx.cfg.default_cloud.clone()),
+        region: args.region.or_else(|| ctx.cfg.default_region.clone()),
         timeout: args.timeout,
         internet_access: args.internet_access,
         env_vars,

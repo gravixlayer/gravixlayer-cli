@@ -198,9 +198,14 @@ pub struct RuntimeMetrics {
 pub struct CreateRuntimeRequest {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub template: String,
-    #[serde(rename = "cloud")]
-    pub cloud: String,
-    pub region: String,
+    /// Placement dimensions follow the platform contract: carried only
+    /// when the operator chose one — unset, the server resolves the
+    /// platform default placement (empty cloud means the platform's own
+    /// cloud; empty region the platform default region).
+    #[serde(rename = "cloud", skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeout: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1261,8 +1266,8 @@ mod tests {
     fn create_request() -> CreateRuntimeRequest {
         CreateRuntimeRequest {
             template: "tpl".into(),
-            cloud: "c".into(),
-            region: "r".into(),
+            cloud: Some("c".into()),
+            region: Some("r".into()),
             timeout: None,
             internet_access: None,
             env_vars: HashMap::new(),
@@ -1274,6 +1279,31 @@ mod tests {
             auto_pause: None,
             idle_pause_seconds: None,
         }
+    }
+
+    #[test]
+    fn placement_dimensions_serialize_only_when_chosen() {
+        // The platform contract: neither key exists in the body unless the
+        // operator chose a value — the server resolves default placement,
+        // and an absent key can never override residency pinning.
+        let mut bare = create_request();
+        bare.cloud = None;
+        bare.region = None;
+        let json = serde_json::to_value(&bare).unwrap();
+        assert!(json.get("cloud").is_none(), "{json}");
+        assert!(json.get("region").is_none(), "{json}");
+
+        let chosen = create_request();
+        let json = serde_json::to_value(&chosen).unwrap();
+        assert_eq!(json["cloud"], "c");
+        assert_eq!(json["region"], "r");
+
+        // One-sided choice carries exactly the chosen dimension.
+        let mut cloud_only = create_request();
+        cloud_only.region = None;
+        let json = serde_json::to_value(&cloud_only).unwrap();
+        assert_eq!(json["cloud"], "c");
+        assert!(json.get("region").is_none(), "{json}");
     }
 
     #[test]

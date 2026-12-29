@@ -11,6 +11,12 @@ resolve the latest **stable** release.
 
 ## [Unreleased]
 
+## [0.1.31] - 2026-12-29
+
+### Fixed
+
+- `runtime create` and `agent dev` no longer hardcode placement client-side: `--cloud` and `--region` previously carried clap defaults (`gravix` / `us-central-1`), so every CLI create named both dimensions explicitly in the request body. An explicit region overrides the server-side placement chain — residency pinning and per-account defaults — and a client constant would silently diverge from every SDK the day the platform default placement moves. Both flags are now bare options layering exactly like the SDKs: flag → `GRAVIXLAYER_CLOUD` / `GRAVIXLAYER_REGION` → profile `default_cloud` / `default_region` → omitted from the body entirely, in which case the server resolves the platform default. Profiles unset or never carrying the keys display `(server default)` rather than inventing a client-side constant. Behavior changes only for operators who relied on the implicit pin; explicit `--cloud` / `--region` invocations are byte-identical on the wire. The layering, the omission contract, and the env-over-profile precedence are pinned in tests, including wire-level serialization proofs that neither key exists in the body unless chosen.
+
 ## [0.1.30] - 2026-12-12
 
 - Recording and archive downloads (`record-download`, `archive-download`) stream to disk in constant memory instead of buffering whole — artifacts run to multiple gigabytes at the encoder's bitrate ceiling over the duration cap, and a failed download no longer leaves a partial file masquerading as complete.

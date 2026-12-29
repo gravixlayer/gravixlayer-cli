@@ -11,8 +11,9 @@
 //   [profiles.default]
 //   api_key        = "grx_..."           # optional — keyring is preferred
 //   base_url       = "https://api.gravixlayer.ai"
-//   default_cloud  = "gravix"            # renamed from default_provider
-//   default_region = "us-central-1"
+//   default_cloud  = "gravix"            # renamed from default_provider;
+//                                        # unset, the server resolves placement
+//   default_region = "us-central-1"      # same — unset means server default
 //   default_template = "base-small"
 //
 //   [profiles.prod]
@@ -88,21 +89,24 @@ pub struct Profile {
 ///   2. Environment variable
 ///   3. Profile value
 ///   4. Hard-coded default
+///
+/// Placement dimensions have no hard-coded default anywhere in the client:
+/// unresolved cloud/region means the create body carries neither and the
+/// server resolves the platform default placement — the same contract the
+/// Python, TypeScript, and Go SDKs implement.
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub struct ResolvedConfig {
     pub api_key: Option<String>,
     pub base_url: String,
-    pub default_cloud: String,
-    pub default_region: String,
+    pub default_cloud: Option<String>,
+    pub default_region: Option<String>,
     pub default_template: String,
     pub profile_name: String,
 }
 
 impl ResolvedConfig {
     pub const DEFAULT_BASE_URL: &'static str = "https://api.gravixlayer.ai";
-    pub const DEFAULT_CLOUD: &'static str = "gravix";
-    pub const DEFAULT_REGION: &'static str = "us-central-1";
     pub const DEFAULT_TEMPLATE: &'static str = "base-small";
 }
 
@@ -172,13 +176,18 @@ impl UserConfig {
             .or(profile.base_url)
             .unwrap_or_else(|| ResolvedConfig::DEFAULT_BASE_URL.to_string());
 
-        let default_cloud = profile
-            .default_cloud
-            .unwrap_or_else(|| ResolvedConfig::DEFAULT_CLOUD.to_string());
+        // Cloud and region layer exactly like the SDKs: environment first,
+        // then the profile — and absent both, `None`, meaning the create
+        // body omits the dimension and the server resolves placement.
+        let default_cloud = std::env::var("GRAVIXLAYER_CLOUD")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or(profile.default_cloud);
 
-        let default_region = profile
-            .default_region
-            .unwrap_or_else(|| ResolvedConfig::DEFAULT_REGION.to_string());
+        let default_region = std::env::var("GRAVIXLAYER_REGION")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or(profile.default_region);
 
         let default_template = profile
             .default_template
@@ -265,6 +274,47 @@ pub fn config_path() -> anyhow::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard};
+
+    /// `resolve` reads process env, and tests in this binary run in parallel
+    /// threads — every test that resolves placement must hold this lock so an
+    /// env-mutating test cannot contaminate a concurrent one. The guard
+    /// snapshots and restores the two vars it controls.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct PlacementEnv {
+        cloud: Option<String>,
+        region: Option<String>,
+        _hold: MutexGuard<'static, ()>,
+    }
+
+    impl PlacementEnv {
+        fn lock() -> Self {
+            let hold = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let cloud = std::env::var("GRAVIXLAYER_CLOUD").ok();
+            let region = std::env::var("GRAVIXLAYER_REGION").ok();
+            std::env::remove_var("GRAVIXLAYER_CLOUD");
+            std::env::remove_var("GRAVIXLAYER_REGION");
+            PlacementEnv {
+                cloud,
+                region,
+                _hold: hold,
+            }
+        }
+    }
+
+    impl Drop for PlacementEnv {
+        fn drop(&mut self) {
+            match &self.cloud {
+                Some(v) => std::env::set_var("GRAVIXLAYER_CLOUD", v),
+                None => std::env::remove_var("GRAVIXLAYER_CLOUD"),
+            }
+            match &self.region {
+                Some(v) => std::env::set_var("GRAVIXLAYER_REGION", v),
+                None => std::env::remove_var("GRAVIXLAYER_REGION"),
+            }
+        }
+    }
 
     fn make_config_with_profile() -> UserConfig {
         let mut cfg = UserConfig::default();
@@ -278,21 +328,60 @@ mod tests {
 
     #[test]
     fn resolve_uses_profile_values() {
+        let _env = PlacementEnv::lock();
         let cfg = make_config_with_profile();
         let r = cfg.resolve("default");
         assert_eq!(r.base_url, "https://api.example.com");
-        assert_eq!(r.default_cloud, "gcp");
-        assert_eq!(r.default_region, "us-central1");
+        assert_eq!(r.default_cloud.as_deref(), Some("gcp"));
+        assert_eq!(r.default_region.as_deref(), Some("us-central1"));
         assert_eq!(r.default_template, ResolvedConfig::DEFAULT_TEMPLATE);
     }
 
     #[test]
-    fn resolve_falls_back_to_defaults_for_missing_profile() {
+    fn missing_profile_resolves_placement_to_none_not_a_constant() {
+        // The core contract: with neither env nor profile naming placement,
+        // resolution yields None — the create body omits both dimensions and
+        // the server resolves the platform default. A client-side constant
+        // here is exactly the defect this design removes.
+        let _env = PlacementEnv::lock();
         let cfg = UserConfig::default();
         let r = cfg.resolve("nonexistent");
         assert_eq!(r.base_url, ResolvedConfig::DEFAULT_BASE_URL);
-        assert_eq!(r.default_cloud, ResolvedConfig::DEFAULT_CLOUD);
-        assert_eq!(r.default_region, ResolvedConfig::DEFAULT_REGION);
+        assert_eq!(r.default_cloud, None);
+        assert_eq!(r.default_region, None);
+        // …while the product-level template default stays a client constant,
+        // matching every SDK.
+        assert_eq!(r.default_template, ResolvedConfig::DEFAULT_TEMPLATE);
+    }
+
+    #[test]
+    fn env_wins_over_profile_and_populates_placement_with_no_profile() {
+        let _env = PlacementEnv::lock();
+        std::env::set_var("GRAVIXLAYER_CLOUD", "envcloud");
+        std::env::set_var("GRAVIXLAYER_REGION", "envregion");
+
+        // Over a profile that names both: env wins.
+        let cfg = make_config_with_profile();
+        let r = cfg.resolve("default");
+        assert_eq!(r.default_cloud.as_deref(), Some("envcloud"));
+        assert_eq!(r.default_region.as_deref(), Some("envregion"));
+
+        // With no profile values at all: env alone populates placement.
+        let bare = UserConfig::default();
+        let r = bare.resolve("nonexistent");
+        assert_eq!(r.default_cloud.as_deref(), Some("envcloud"));
+        assert_eq!(r.default_region.as_deref(), Some("envregion"));
+    }
+
+    #[test]
+    fn blank_env_is_ignored_and_profile_applies() {
+        let _env = PlacementEnv::lock();
+        std::env::set_var("GRAVIXLAYER_CLOUD", "   ");
+        std::env::set_var("GRAVIXLAYER_REGION", "");
+        let cfg = make_config_with_profile();
+        let r = cfg.resolve("default");
+        assert_eq!(r.default_cloud.as_deref(), Some("gcp"));
+        assert_eq!(r.default_region.as_deref(), Some("us-central1"));
     }
 
     #[test]

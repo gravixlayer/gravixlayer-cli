@@ -86,14 +86,11 @@ async fn profiles(ctx: &AppContext) -> anyhow::Result<()> {
             .base_url
             .as_deref()
             .unwrap_or(crate::config::ResolvedConfig::DEFAULT_BASE_URL);
-        let provider = p
-            .default_cloud
-            .as_deref()
-            .unwrap_or(crate::config::ResolvedConfig::DEFAULT_CLOUD);
-        let region = p
-            .default_region
-            .as_deref()
-            .unwrap_or(crate::config::ResolvedConfig::DEFAULT_REGION);
+        // Unset placement is meaningful: the server resolves the platform
+        // default, so the display says exactly that rather than inventing a
+        // client-side constant.
+        let provider = p.default_cloud.as_deref().unwrap_or("(server default)");
+        let region = p.default_region.as_deref().unwrap_or("(server default)");
         let key_source = if p.api_key.is_some() {
             "config file"
         } else {

@@ -5,7 +5,6 @@
 // with ALL flags required by COMMANDS.md.  Handler dispatch lives in main.rs.
 // Individual handler implementations live in the cmd/ module tree.
 
-use crate::config::ResolvedConfig;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
 use std::path::PathBuf;
@@ -1969,12 +1968,13 @@ pub struct RuntimeCreateArgs {
     /// Restore from a named snapshot (id or name). Mutually exclusive with --template.
     #[arg(long, conflicts_with = "template")]
     pub snapshot: Option<String>,
-    /// Cloud provider
-    #[arg(long, default_value = ResolvedConfig::DEFAULT_CLOUD)]
-    pub cloud: String,
-    /// Deployment region
-    #[arg(long, default_value = ResolvedConfig::DEFAULT_REGION)]
-    pub region: String,
+    /// Cloud provider (default: resolved by the platform when neither the
+    /// flag, GRAVIXLAYER_CLOUD, nor the profile names one)
+    #[arg(long)]
+    pub cloud: Option<String>,
+    /// Deployment region (default: resolved by the platform, like cloud)
+    #[arg(long)]
+    pub region: Option<String>,
     /// Idle timeout in seconds (0 = no timeout)
     #[arg(long)]
     pub timeout: Option<u64>,
@@ -3478,12 +3478,13 @@ pub struct AgentDevArgs {
     /// Use the legacy cloud runtime sync workflow instead of local dev
     #[arg(long)]
     pub runtime_sync: bool,
-    /// Cloud provider
-    #[arg(long, default_value = ResolvedConfig::DEFAULT_CLOUD)]
-    pub cloud: String,
-    /// Deployment region
-    #[arg(long, default_value = ResolvedConfig::DEFAULT_REGION)]
-    pub region: String,
+    /// Cloud provider (default: resolved by the platform when neither the
+    /// flag, GRAVIXLAYER_CLOUD, nor the profile names one)
+    #[arg(long)]
+    pub cloud: Option<String>,
+    /// Deployment region (default: resolved by the platform, like cloud)
+    #[arg(long)]
+    pub region: Option<String>,
     /// Subdirectory to watch for changes (default: app/)
     #[arg(long, default_value = "app")]
     pub watch_dir: String,

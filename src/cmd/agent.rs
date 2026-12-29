@@ -1375,8 +1375,11 @@ async fn remote_dev(ctx: &AppContext, args: AgentDevArgs) -> Result<()> {
         .runtime()
         .create(CreateRuntimeRequest {
             template: template.clone(),
-            cloud: args.cloud.clone(),
-            region: args.region.clone(),
+            cloud: args.cloud.clone().or_else(|| ctx.cfg.default_cloud.clone()),
+            region: args
+                .region
+                .clone()
+                .or_else(|| ctx.cfg.default_region.clone()),
             timeout: Some(3600),
             internet_access: Some(true),
             env_vars: HashMap::new(),
@@ -2231,8 +2234,8 @@ mod tests {
             no_reload: false,
             target: None,
             runtime_sync: false,
-            cloud: "gravix".to_string(),
-            region: "us-central-1".to_string(),
+            cloud: Some("gravix".to_string()),
+            region: Some("us-central-1".to_string()),
             watch_dir: "app".to_string(),
         };
 
@@ -2408,8 +2411,8 @@ mod tests {
             no_reload: false,
             target: Some("deep_agent".to_string()),
             runtime_sync: false,
-            cloud: "gravix".to_string(),
-            region: "us-central-1".to_string(),
+            cloud: Some("gravix".to_string()),
+            region: Some("us-central-1".to_string()),
             watch_dir: "app".to_string(),
         };
 
